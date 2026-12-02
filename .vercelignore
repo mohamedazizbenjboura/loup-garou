@@ -4,3 +4,4 @@ screenshots
 test_*.js
 server.js
 engine.js
+render.yaml
