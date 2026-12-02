@@ -1,0 +1,103 @@
+/* ===== Infobulles des cartes de rôle (survol / focus / toucher) ===== */
+.role, .chip { position: relative; }
+.tip {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translate(-50%, 6px) scale(.96); width: 260px; max-width: 80vw;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid #ff3b49; background: #14040a;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .75), 0 0 22px rgba(255, 40, 55, .25); color: var(--txt); font: 400 .86rem/1.4 Inter, system-ui, sans-serif;
+  text-align: left; opacity: 0; visibility: hidden; pointer-events: none; z-index: 60; transition: .18s ease; text-transform: none; letter-spacing: 0;
+}
+.tip b { display: block; font: 700 1rem Cinzel, serif; color: #ff4b57; margin-bottom: 2px; }
+.tip em { display: block; font-style: normal; color: var(--gold); font-size: .72rem; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; }
+.tip::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -7px; border: 7px solid transparent; border-top-color: #ff3b49; }
+.role:hover .tip, .role:focus .tip, .role:focus-within .tip, .chip:hover .tip, .chip:focus .tip { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
+.role:hover, .role:focus, .role:focus-within, .chip:hover, .chip:focus { z-index: 70; }
+.role:hover, .role:focus { border-color: #ff3b49; transform: translateY(-2px); outline: none; }
+.role { transition: .15s; cursor: help; }
+.roles > .role:nth-child(-n+2) .tip { bottom: auto; top: calc(100% + 10px); }
+.roles > .role:nth-child(-n+2) .tip::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: #ff3b49; }
+
+/* ===== Vote verrouillé / défense ===== */
+.banner.lockb { border-color: #ff3b49; color: #ff6b75; background: rgba(176, 16, 26, .18); animation: lockpulse 1.6s infinite; }
+@keyframes lockpulse { 50% { box-shadow: 0 0 26px rgba(255, 40, 55, .55); } }
+.speakerbox b { color: #ff4b57; text-shadow: 0 0 14px rgba(255, 40, 55, .6); }
+.pl { animation: pop .35s ease both; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.96); } }
+.panel { animation: rise .4s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+.pl.dead .av::after { content: "✝"; position: absolute; font-size: 1.4rem; color: #999; }
+.pl .av { position: relative; }
+
+/* ===== Cinématiques plein écran ===== */
+#cine { position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: 0; overflow: hidden; }
+#cine.on { opacity: 1; animation: cinein .5s ease both, cineout .7s ease calc(var(--ms, 3s) - .7s) forwards; }
+@keyframes cinein { from { opacity: 0; } }
+@keyframes cineout { to { opacity: 0; } }
+.ctitle { position: absolute; left: 0; right: 0; top: 40%; text-align: center; padding: 0 20px; animation: titlein 1.2s .3s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes titlein { from { opacity: 0; transform: translateY(26px) scale(.92); letter-spacing: 18px; } }
+.ctitle small { display: block; font: 700 .95rem Cinzel, serif; letter-spacing: 6px; text-transform: uppercase; color: var(--gold); margin-bottom: 10px; }
+.ctitle h1 { font: 900 clamp(2.4rem, 10vw, 5.6rem)/1 'Cinzel Decorative', Cinzel, serif; color: #fff; text-shadow: 0 0 30px rgba(255, 60, 80, .8), 0 4px 0 #3b0006; }
+.ctitle p { margin-top: 16px; font: 500 1.1rem Cinzel, serif; color: #d8c4e8; text-shadow: 0 2px 8px #000; }
+
+/* Nuit : ciel étoilé, lune qui se lève, collines, loup qui hurle */
+.c-night { position: absolute; inset: 0; background: linear-gradient(180deg, #02000a 0%, #0b0420 55%, #1b0a2a 100%); }
+.c-night .stars i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; animation: twinkle 2.4s infinite alternate; }
+@keyframes twinkle { from { opacity: .15; } to { opacity: 1; } }
+.c-night .moon {
+  position: absolute; left: 50%; width: min(34vw, 240px); aspect-ratio: 1; margin-left: calc(min(34vw, 240px) / -2); border-radius: 50%; bottom: -30%;
+  background: radial-gradient(circle at 35% 35%, #fffbe8, #e9dfae 55%, #b9ab72); box-shadow: 0 0 80px 30px rgba(255, 245, 200, .35), 0 0 220px 80px rgba(255, 240, 180, .18);
+  animation: moonrise 3.6s cubic-bezier(.2, .7, .2, 1) forwards;
+}
+.c-night.slow .moon { animation-duration: 5s; }
+@keyframes moonrise { to { bottom: 36%; } }
+.c-night.blood .moon { background: radial-gradient(circle at 35% 35%, #ff9a8a, #d11f2c 55%, #6e0510); box-shadow: 0 0 90px 36px rgba(255, 30, 40, .45), 0 0 240px 90px rgba(255, 20, 30, .25); }
+.c-night.blood { background: linear-gradient(180deg, #0a0004 0%, #230510 55%, #3d0a16 100%); }
+.c-night .hills { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: #020005; clip-path: polygon(0 55%, 8% 40%, 18% 52%, 30% 28%, 42% 48%, 55% 30%, 68% 50%, 80% 26%, 92% 46%, 100% 34%, 100% 100%, 0 100%); }
+.c-night .wolf { position: absolute; left: 50%; bottom: 20%; font-size: clamp(3rem, 12vw, 6rem); filter: brightness(0) drop-shadow(0 0 2px #000); transform: translateX(-50%) scale(.2); opacity: 0; animation: wolfhowl 2.2s 1.6s ease forwards; }
+@keyframes wolfhowl { 30% { opacity: 1; transform: translateX(-50%) scale(1) rotate(-14deg); } 70% { opacity: 1; transform: translateX(-50%) scale(1.05) rotate(-18deg); } 100% { opacity: 0; transform: translateX(-50%) scale(1.1) rotate(-14deg); } }
+.c-night .ctitle { top: 12%; }
+.c-night .ctitle h1 { color: #ede0ff; text-shadow: 0 0 30px rgba(170, 120, 255, .8); }
+.c-night.blood .ctitle h1 { color: #ffd0d0; text-shadow: 0 0 34px rgba(255, 40, 55, .9); }
+
+/* Aube : soleil qui monte, rayons */
+.c-dawn { position: absolute; inset: 0; background: linear-gradient(180deg, #1b0a2a 0%, #6b2a4a 35%, #f0824a 75%, #ffd27a 100%); animation: dawnbg 2.8s ease forwards; }
+@keyframes dawnbg { from { filter: brightness(.35); } to { filter: brightness(1); } }
+.c-dawn .sun { position: absolute; left: 50%; bottom: -30%; width: min(40vw, 280px); aspect-ratio: 1; margin-left: calc(min(40vw, 280px) / -2); border-radius: 50%; background: radial-gradient(circle, #fffbe0, #ffd45a 60%, #ff9d2a); box-shadow: 0 0 120px 50px rgba(255, 200, 90, .7); animation: sunrise 2.8s ease-out forwards; }
+@keyframes sunrise { to { bottom: 30%; } }
+.c-dawn .rays { position: absolute; left: 50%; bottom: 30%; width: 220vmax; height: 220vmax; margin: 0 0 -110vmax -110vmax; background: repeating-conic-gradient(rgba(255, 230, 150, .22) 0 6deg, transparent 6deg 14deg); animation: spin 14s linear infinite; mask: radial-gradient(circle, #000 0, transparent 55%); -webkit-mask: radial-gradient(circle, #000 0, transparent 55%); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.c-dawn .ctitle { top: 14%; }
+.c-dawn .ctitle h1 { color: #fff7dc; text-shadow: 0 0 30px rgba(255, 200, 90, .9), 0 3px 0 #7a3a10; }
+.c-dawn .ctitle small { color: #ffe9b0; }
+
+/* Mort : éclaboussure de sang + griffures */
+.c-kill { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(120, 0, 10, .55), rgba(0, 0, 0, .9)); animation: killflash .5s ease; }
+@keyframes killflash { 0% { background: #ff1020; } 100% { } }
+.c-kill .splat { position: absolute; left: 50%; top: 50%; width: 130vmax; height: 130vmax; margin: -65vmax 0 0 -65vmax; background: radial-gradient(circle, rgba(190, 0, 20, .95) 0 18%, rgba(120, 0, 12, .85) 30%, transparent 62%); animation: splat .6s cubic-bezier(.1, .9, .2, 1) both; }
+@keyframes splat { from { transform: scale(.05); opacity: 0; } 60% { opacity: 1; } to { transform: scale(1); opacity: .85; } }
+.c-kill .claws { position: absolute; inset: 0; }
+.c-kill .claws b { position: absolute; top: -10%; width: 14px; height: 130%; background: linear-gradient(180deg, transparent, #ff2030 20%, #8a0010 80%, transparent); transform: rotate(-24deg) scaleY(0); transform-origin: top; box-shadow: 0 0 22px #ff0018; border-radius: 50%; animation: claw .35s ease-out forwards; }
+.c-kill .claws b:nth-child(1) { left: 34%; animation-delay: .02s; } .c-kill .claws b:nth-child(2) { left: 46%; animation-delay: .1s; } .c-kill .claws b:nth-child(3) { left: 58%; animation-delay: .18s; }
+@keyframes claw { to { transform: rotate(-24deg) scaleY(1); } }
+.c-kill .ctitle { top: 38%; }
+.c-kill .ctitle h1 { color: #ffd6d6; text-shadow: 0 0 36px #ff0018, 0 4px 0 #2a0004; }
+body.fxshake #app { animation: shake .6s ease; }
+@keyframes shake { 10%, 90% { transform: translate(-3px, 1px); } 20%, 80% { transform: translate(5px, -2px); } 30%, 50%, 70% { transform: translate(-8px, 3px); } 40%, 60% { transform: translate(8px, -3px); } }
+
+/* Défense / revote / fin */
+.c-def { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(20, 4, 10, .55), rgba(0, 0, 0, .88)); }
+.c-def .ctitle { top: 38%; }
+.c-def.lock h1 { color: #ff6b75; }
+.c-def.lock::before { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 120px 20px rgba(255, 40, 55, .55); animation: lockpulse 1s infinite; }
+.c-end { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(40, 20, 0, .7), rgba(0, 0, 0, .92)); }
+.c-end.win h1 { color: #ffe9a0; text-shadow: 0 0 40px rgba(255, 210, 90, .9); }
+.c-end.lose { background: radial-gradient(ellipse at center, rgba(90, 0, 10, .75), rgba(0, 0, 0, .95)); }
+.c-end.lose h1 { color: #ff4b57; }
+@media (prefers-reduced-motion: reduce) { #cine *, .pl, .panel { animation-duration: .01s !important; animation-delay: 0s !important; } }
+
+/* ---------- Narrateur : sous-titres de la voix du jeu ---------- */
+#narr { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 18px); width: min(720px, calc(100vw - 28px)); z-index: 90; pointer-events: none; opacity: 0; transition: opacity .35s ease, transform .35s ease;
+  padding: 12px 18px 14px; border-radius: 12px; background: rgba(12, 2, 5, .9); border: 1px solid #8b0000; box-shadow: 0 8px 32px rgba(0, 0, 0, .7), inset 0 0 26px rgba(150, 0, 20, .22); text-align: center; }
+#narr.on { opacity: 1; transform: translate(-50%, 0); }
+#narr b { display: block; font: 700 .68rem Cinzel, serif; letter-spacing: 3px; text-transform: uppercase; color: #e0b25a; margin-bottom: 4px; }
+#narr span { font: italic 500 1.08rem/1.4 Cinzel, Georgia, serif; color: #f6e8e8; }
+

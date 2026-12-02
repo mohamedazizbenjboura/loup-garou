@@ -1,0 +1,118 @@
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path');
+const { WebSocketServer } = require('ws');
+const E = require('./engine.js');            // moteur de jeu complet (toutes les règles / tous les rôles)
+const PORT = process.env.PORT || 3000;
+const PUB = path.join(__dirname, 'public');
+const ROLES = E.ROLES;
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' };
+
+const server = http.createServer((req, res) => {
+  let p; try { p = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); return res.end(); }
+  if (p === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  if (p === '/') p = '/index.html';
+  const f = path.join(PUB, path.normalize(p));
+  if (f !== PUB && !f.startsWith(PUB + path.sep)) { res.writeHead(403); return res.end(); }
+  fs.readFile(f, (e, d) => {
+    if (e) { res.writeHead(404); return res.end('404'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+    res.end(d);
+  });
+});
+
+const wss = new WebSocketServer({ server });
+const rooms = new Map();
+// keep-alive: stops proxies (Render...) from closing idle WebSockets
+setInterval(() => wss.clients.forEach(c => { try { if (c.readyState === 1) c.ping(); } catch (e) {} }), 25000).unref();
+const uid = () => Math.random().toString(36).slice(2, 10);
+const newCode = () => { let c; do { c = Math.random().toString(36).slice(2, 6).toUpperCase(); } while (rooms.has(c)); return c; };
+const send = (ws, m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+const clean = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 16);
+
+/* ================= ÉTAT ENVOYÉ ================= */
+function bc(r) { const s = E.pub(r); for (const p of r.players.values()) if (p.ws) send(p.ws, { t: 'state', s, p: E.priv(r, p.id) }); }
+
+/* ================= RÉSEAU ================= */
+wss.on('connection', ws => {
+  const id = uid(); let room = null;
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'create' && !room) {
+      const size = Math.min(18, Math.max(4, parseInt(m.size) || 8));
+      room = { code: newCode(), size, host: id, phase: 'lobby', players: new Map(), roles: {}, votes: {}, cands: [], chief: null, speaker: null, round: 0, tally: null, g: null };
+      rooms.set(room.code, room);
+      room.players.set(id, { id, name: clean(m.name) || 'Villageois', ws });
+      send(ws, { t: 'hello', id }); bc(room); return;
+    }
+    if (m.t === 'join' && !room) {
+      const r = rooms.get(String(m.code || '').toUpperCase().trim());
+      if (!r) return send(ws, { t: 'err', m: 'Salle introuvable.' });
+      if (r.phase !== 'lobby' || r.players.size >= r.size) return send(ws, { t: 'err', m: 'Salle pleine ou partie en cours.' });
+      room = r;
+      r.players.set(id, { id, name: clean(m.name) || 'Villageois', ws });
+      if (r.players.size === r.size) r.phase = 'roles';
+      send(ws, { t: 'hello', id }); bc(r); return;
+    }
+    if (!room) return;
+    const r = room;
+    if (m.t === 'sig') { const to = r.players.get(m.to); if (to) send(to.ws, { t: 'sig', from: id, data: m.data }); }
+    else if (m.t === 'role' && r.phase === 'roles') {
+      const def = ROLES.find(x => x.id === m.id); if (!def) return;
+      const cur = r.roles[def.id] || 0, d = m.d > 0 ? 1 : -1, next = cur + d;
+      if (next < 0 || next > (def.max || r.size)) return;
+      if (d > 0) { const t = { ...r.roles, [def.id]: next }; if (E.total({ roles: t }) > E.need({ size: r.size, roles: t })) return; }
+      if (next === 0) delete r.roles[def.id]; else r.roles[def.id] = next;
+      bc(r);
+    } else if (m.t === 'lock' && r.phase === 'roles' && id === r.host) {
+      const err = E.validateLock(r); if (err) return send(ws, { t: 'err', m: err });
+      r.phase = 'vote'; r.votes = {}; r.tally = null; r.round = 0; r.cands = [...r.players.keys()]; bc(r);
+    } else if (m.t === 'vote' && r.phase === 'vote' && r.cands.includes(m.target) && !r.votes[id]) {
+      r.votes[id] = m.target;
+      if (Object.keys(r.votes).length === r.players.size) {
+        const cnt = {}; Object.values(r.votes).forEach(t => cnt[t] = (cnt[t] || 0) + 1);
+        const max = Math.max(...Object.values(cnt)), top = Object.keys(cnt).filter(k => cnt[k] === max);
+        r.tally = cnt;
+        if (top.length === 1) { r.chief = top[0]; r.phase = 'play'; r.speaker = null; }
+        else { r.cands = top; r.votes = {}; r.round++; }
+      }
+      bc(r);
+    } else if (m.t === 'speak') {
+      const ok = (r.phase === 'play') || (r.phase === 'game' && r.g.step === 'talk');
+      if (ok && id === r.chief && (!r.g || r.g.alive[id] !== false)) { r.speaker = (m.id && r.players.has(m.id) && (!r.g || (r.g.alive[m.id] && r.g.muted !== m.id))) ? m.id : null; bc(r); }
+    } else if (m.t === 'start' && r.phase === 'play' && id === r.host) {
+      const err = E.validateLock(r); if (err) return send(ws, { t: 'err', m: 'Les rôles ne correspondent plus : recommencez. (' + err + ')' });
+      E.startGame(r); bc(r);
+    } else if (m.t === 'tovote' && r.phase === 'game' && id === r.chief) {
+      if (E.toVote(r)) bc(r);
+    } else if (m.t === 'act') { E.act(r, id, m); bc(r); }
+    else if (m.t === 'restart' && id === r.host && r.phase !== 'lobby') {
+      for (const [pid, p] of r.players) if (p.left) r.players.delete(pid);
+      r.size = r.players.size; r.phase = 'roles'; r.roles = {}; r.votes = {}; r.chief = null; r.speaker = null; r.tally = null; r.g = null; bc(r);
+    }
+  });
+  ws.on('close', () => {
+    if (!room) return;
+    const r = room, p = r.players.get(id); if (!p) return;
+    if (r.phase === 'game' && r.g) {
+      E.playerLeft(r, id);                                   // meurt, passe les étapes en attente, vérifie la victoire
+      if (![...r.players.values()].some(x => !x.left)) return rooms.delete(r.code);
+      if (r.host === id) r.host = [...r.players.values()].find(x => !x.left).id;
+      if (r.speaker === id) r.speaker = null;
+      return bc(r);
+    }
+    r.players.delete(id); delete r.votes[id];
+    if (!r.players.size) return rooms.delete(r.code);
+    if (r.host === id) r.host = r.players.keys().next().value;
+    if (r.speaker === id) r.speaker = null;
+    if (r.phase !== 'lobby') {
+      r.size = r.players.size;
+      if (r.chief === id) { r.chief = null; r.phase = 'vote'; r.votes = {}; r.cands = [...r.players.keys()]; r.tally = null; }
+      else if (r.phase === 'roles' || r.phase === 'vote') { r.cands = r.cands.filter(c => r.players.has(c)); if (r.phase === 'roles') r.roles = {}; }
+    }
+    bc(r);
+  });
+});
+
+if (require.main === module) server.listen(PORT, () => console.log(`🩸 Loup-Garou prêt sur http://localhost:${PORT}`));
+module.exports = server;

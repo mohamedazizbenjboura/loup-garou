@@ -1,0 +1,15 @@
+{
+  "name": "loup",
+  "version": "1.2.0",
+  "description": "Loup-Garou en ligne - salons, vocal WebRTC, narrateur français, thème sang, musique et cinématiques",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test_engine.js && node test_narrator.js && node test_sim.js && node test_ui.js",
+    "test:narrator": "node test_narrator.js",
+    "test:engine": "node test_engine.js",
+    "test:sim": "node test_sim.js",
+    "test:ui": "node test_ui.js"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
