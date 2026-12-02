@@ -39,7 +39,7 @@ const CAMPN = { village: 'Camp du Village', loups: 'Camp des Loups', solo: 'Soli
 const tipOf = r => `<span class="tip" role="tooltip"><b>${r.icon} ${esc(r.name)}</b><em>${CAMPN[r.camp] || ''}</em>${esc(POW[r.id] || 'Joue comme un simple ' + (r.camp === 'loups' ? 'loup.' : 'villageois.'))}</span>`;
 document.addEventListener('pointerdown', () => { window.FX && FX.init(); window.NARR && NARR.init(); }, { once: true });
 const roleInfo = id => ROLES.find(r => r.id === id) || { id, name: id, icon: '❔', camp: 'village' };
-const tx = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const tx = o => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } toast('Connexion au serveur perdue : action non envoy\u00e9e.'); return false; };
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3800); }
 
 /* ---------- ACCUEIL ---------- */
@@ -187,6 +187,25 @@ const head = () => `<header><div class="logo">🩸 Loup-Garou</div>
 const list = (ps, cls, mk) => `<div class="players">${ps.map(p => card(p, cls, mk(p))).join('')}</div>`;
 const gact = (extra) => `data-act="g" ${extra}`;
 
+/* Met à jour le DOM sans le remplacer : les boutons déjà affichés restent les mêmes nœuds, donc un clic en cours
+   (appui → relâchement) n'est plus perdu quand un message du serveur déclenche un nouveau rendu. */
+const KEYATTR = ['data-act', 'data-k', 'data-id', 'data-d', 'data-idx', 'data-card', 'data-pid'];
+const sameKey = (x, y) => KEYATTR.every(k => x.getAttribute(k) === y.getAttribute(k));
+function syncDOM(a, b) {
+  const bc = b.childNodes;
+  for (let i = 0; i < bc.length; i++) {
+    const x = a.childNodes[i], y = bc[i];
+    if (!x) { a.appendChild(document.importNode(y, true)); continue; }
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || (x.nodeType === 1 && !sameKey(x, y))) { a.replaceChild(document.importNode(y, true), x); continue; }
+    if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+    for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+    for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    syncDOM(x, y);
+  }
+  while (a.childNodes.length > bc.length) a.removeChild(a.lastChild);
+}
+function patchDOM(root, html) { const t = document.createElement('template'); t.innerHTML = html; syncDOM(root, t.content); }
+
 function render() {
   if (!S) return home();
   document.body.classList.toggle('night', S.phase === 'game' && S.g.step === 'night');
@@ -224,7 +243,7 @@ function render() {
     <div class="panel"><h3 style="color:#ff4b57">Rôles de la partie</h3><div class="chips">${chips}</div>
     ${S.host === me ? `<button class="wide" data-act="start">🌙 Distribuer les rôles et lancer la nuit</button><button class="wide ghost" data-act="restart">↺ Recommencer (rôles + chef)</button>` : `<p class="hint" style="margin-top:12px">L'hôte lancera la partie.</p>`}</div>`;
   } else h += game();
-  app.innerHTML = h;
+  patchDOM(app, h);
 }
 
 /* ---------- PARTIE ---------- */
