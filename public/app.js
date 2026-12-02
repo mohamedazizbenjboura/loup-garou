@@ -65,11 +65,25 @@ async function mic() {
   catch (e) { toast('Micro refusé ou indisponible (utilise localhost ou HTTPS).'); }
 }
 async function start(first) {
-  await mic();
-  const wsUrl = window.LOUP_WS ? String(window.LOUP_WS).trim() : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host; ws = new WebSocket(wsUrl);
-  ws.onopen = () => tx(first);
+  const wsUrl = window.LOUP_WS ? String(window.LOUP_WS).trim() : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  const micP = Promise.race([mic(), new Promise(r => setTimeout(r, 12000))]);
+  let opened = false;
+  for (let i = 0; i < 5; i++) {
+    if (opened) break;
+    if (i === 1) toast('R\u00e9veil du serveur\u2026 patiente jusqu\u2019\u00e0 1 minute.');
+    opened = await new Promise(res => {
+      const w = new WebSocket(wsUrl); let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; try { w.close(); } catch (e) {} res(false); } }, 20000);
+      w.onopen = () => { if (done) { try { w.close(); } catch (e) {} return; } done = true; clearTimeout(t); ws = w; res(true); };
+      w.onclose = () => { if (!done) { done = true; clearTimeout(t); res(false); } };
+    });
+    if (!opened) await new Promise(r => setTimeout(r, 3000));
+  }
+  if (!opened) return toast('Serveur injoignable. R\u00e9essaie dans une minute.');
+  await micP;
   ws.onmessage = e => onMsg(JSON.parse(e.data));
   ws.onclose = () => { if (me) { toast('Connexion perdue.'); reset(); home(); } };
+  tx(first);
 }
 function reset() { window.NARR && NARR.stop(); peers.forEach(p => { p.pc.close(); p.el && p.el.remove(); }); peers.clear(); analysers.length = 0; me = null; S = null; PV = null; myVote = null; }
 function onMsg(m) {
