@@ -85,6 +85,21 @@ Tweak the feel in `public/fx.js` (`MODES` for music, `FX.howl` / `FX.kill` for e
 
 ---
 
+## 🔥 The campfire scene (everyone sits in a circle)
+
+Once the room is full, the player list is no longer a grid of cards: **all the players sit in a circle around a campfire, in the woods**, and **you are always seated at the bottom, right in front of the fire**. The scene (`public/camp.js` + `public/camp.css`, pure SVG/CSS, no image files) stays on screen for the whole game: role selection, chief election, night, day, defense, revote and end of game.
+
+- Pine forest, stars and a moon behind the circle; a flickering fire with sparks and a warm glow on the ground.
+- Each player is a small character (clothes, skin and hair colour derived from the name) seated on an ellipse; the ones at the back are a bit smaller to give depth.
+- 👑 crown on the Chief, ☠️ + revealed role under a dead player (greyed out), 🤐 / 🤡 status labels, ✔ once someone has voted.
+- The player who is speaking lights up and bobs (driven by the voice detection).
+- Every action that used to pick a card (votes, wolves target, Cupidon, Voyante, Sorciere, Bouc...) is done by **clicking a character**; players who cannot be chosen are dimmed.
+- At night the whole scene darkens. On phones it switches to a taller layout. `prefers-reduced-motion` stops the animations.
+- The waiting room (lobby) still uses the simple player cards.
+- Technical note: the scene root class is `.fcamp` (not `.camp`, which is the VILLAGE / LOUPS / SOLITAIRES heading on the role-selection screen).
+
+---
+
 ## 🎙️ The Narrator — the voice of the game (in French)
 
 A game master reads the story out loud **in French**, like a real Loup-Garou host. It uses the speech synthesis built into the browser (the best French voice found is picked: natural / online voices first), prints every sentence as **subtitles** at the bottom of the screen, and **lowers the music** while it speaks. The **📖 Narrateur** button in the header turns it on or off (remembered between sessions). If no French voice is installed it falls back to subtitles only.
@@ -109,6 +124,9 @@ public/
   app.js             UI, WebRTC voice mesh, voice rules, role tooltips
   fx.js              music, sound effects, cinematics (Web Audio)
   narrator.js        the Narrator: French script + speech synthesis + subtitles
+  camp.js            campfire scene: forest, fire, characters seated in a circle (SVG)
+  camp.css           campfire styling and animations
+  config.js          URL of the WebSocket server (Render) used by the static site
   fx.css             tooltips + cinematics styling
   style.css          base blood theme
   roles.json         the 28 roles (id, name, camp, icon, max)
@@ -116,7 +134,10 @@ test_engine.js       83 unit + fuzz tests of the rules (and of the Narrator)
 test_narrator.js     29 tests of the French narration (pure script, no leaks, full game)
 test_sim.js          headless 7-bot game over real WebSockets
 test_ui.js           real Chrome + 5 bots, plays a full game, screenshots
+test_live.js        real Chrome + 3 bots on the DEPLOYED site, 4-player games covering the 28 roles
 screenshots/         produced by test_ui.js
+deploy/render.yaml   Render config for the realtime server
+vercel.json         Vercel config for the static frontend
 ```
 
 ## Tests
@@ -130,6 +151,22 @@ npm run test:ui     # needs Chrome or Edge installed; plays a whole game in the 
 ```
 
 See **WHAT_DONE.md** for the detailed list of what is covered and the latest results.
+
+## Deployment
+
+- **Frontend** - static files of `public/`, hosted on Vercel at https://loup-vert.vercel.app/ (`vercel.json`: no build, `outputDirectory: public`). Pushing to `main` on GitHub redeploys it automatically (about a minute).
+- **Realtime server** - `server.js` (HTTP + WebSocket + WebRTC signaling) runs on Render (`deploy/render.yaml`). Its URL is set in `public/config.js` (`window.LOUP_WS`); leave it empty to use the same host as the page (local use).
+- The Render free plan goes to sleep: the first connection after a long pause can take up to about a minute.
+
+## Live test (deployed site)
+
+```
+node test_live.js                      # every composition, REPS=2 games each
+ONLY=1,4 REPS=3 node test_live.js      # only some compositions, more games
+SITE=http://localhost:3000 WSURL=ws://localhost:3000 node test_live.js   # same test on a local server
+```
+
+A real Chrome (real clicks on the interface) plus 3 bots play **4-player games** on the deployed site. 10 compositions cover the 28 roles. It writes `screenshots/live_*.png` and `screenshots/live_rapport.json` (results and issues found).
 
 ## Notes & limits
 - Voice is peer-to-peer (mesh) with a public STUN server: great for ~8–12 players; very large rooms may need a TURN/SFU server.

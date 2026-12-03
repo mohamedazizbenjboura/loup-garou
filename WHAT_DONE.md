@@ -118,3 +118,30 @@ Voice picking and sentence splitting · wake/sleep text for every role · ghost 
 ## Files added / changed
 Added: `public/fx.js`, `public/fx.css`, `public/narrator.js`, `test_ui.js`, `test_narrator.js`, `README.md`, `WHAT_DONE.md`, `screenshots/`, `_scratch/` (old temp files).
 Changed: `engine.js`, `server.js`, `public/app.js`, `public/index.html`, `test_engine.js`, `test_sim.js`, `test_ui.js`, `package.json` (`npm test` scripts, v1.2.0).
+
+---
+
+## 8. Session update - 🔥 campfire scene, deployment, live test
+
+**Date:** 3 Dec 2026. Commit `31c00db` on `main`, deployed on https://loup-vert.vercel.app/.
+
+### Campfire scene (new)
+- Outside the waiting room, the player list is replaced by a **scene where every player sits in a circle around a campfire in the woods**; the local player is always at the bottom, in front of the fire. Files: `public/camp.js` (SVG forest, fire, characters, seating maths) and `public/camp.css` (styling, flames, sparks, night tint, mobile layout, reduced motion).
+- Wired into `public/app.js`: `subOf(p)` (status line under a name) was split out of `card()`; `list()` returns the circle outside the lobby; `game()` collects the list requested by `game0()` and shows the scene above it. Clicking a character does what clicking a card did (votes, wolves, Cupidon, Voyante, Sorciere, Bouc...). `index.html` loads `camp.css` and `camp.js`.
+- The speaking highlight (voice detection) works on the characters through the same `data-pid` attribute.
+
+### Bug found and fixed
+- The scene root used the CSS class `.camp`, which is already the VILLAGE / LOUPS / SOLITAIRES heading class on the role-selection screen; those headings would have become huge boxes. Renamed to **`.fcamp`** in `camp.js` and `camp.css`.
+
+### Deployment
+- Frontend = static `public/` on Vercel (auto-deploys on push to `main`, live in about a minute); realtime server = `server.js` on Render (`deploy/render.yaml`, URL in `public/config.js`). Checked on the live site: `camp.js` and `camp.css` are served and contain the `.fcamp` fix.
+
+### Test results this session
+- `node test_ui.js` (real Chrome, 5 bots), run twice after the change: **35 / 36 both times, no JavaScript error**. The failing check was different each time (end-of-game banner once, defense phase once): the random bot games sometimes end before that phase, so these two checks depend on luck and timing. They were not caused by the scene.
+- `node --check` passes on `camp.js` and `app.js`.
+
+### Not done yet / next
+- A full live campaign on the deployed site (every role, every vote case, every transition, 4-player games to the maximum) with `node test_live.js`, to hunt the bugs reported while playing. **Not run yet at the time of this note: no result is claimed here.**
+- The last saved report (`screenshots/live_rapport.json`, made before the campfire scene) had 14 of 15 games fine on composition 3; the failure was at role selection (3 roles chosen instead of 4, validate button disabled) and still needs to be investigated.
+- The assistant could not view the rendered scene (screenshots are on your disk), so the look of the campfire is for you to judge.
+
