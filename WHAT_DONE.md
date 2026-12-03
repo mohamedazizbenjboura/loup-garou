@@ -119,6 +119,8 @@ Voice picking and sentence splitting · wake/sleep text for every role · ghost 
 Added: `public/fx.js`, `public/fx.css`, `public/narrator.js`, `test_ui.js`, `test_narrator.js`, `README.md`, `WHAT_DONE.md`, `screenshots/`, `_scratch/` (old temp files).
 Changed: `engine.js`, `server.js`, `public/app.js`, `public/index.html`, `test_engine.js`, `test_sim.js`, `test_ui.js`, `package.json` (`npm test` scripts, v1.2.0).
 
+Added later (section 8): `public/camp.js`, `public/camp.css` (campfire scene), `public/config.js`, `deploy/render.yaml`, `vercel.json`, `test_live.js`. Changed: `public/app.js`, `public/index.html`.
+
 ---
 
 ## 8. Session update - 🔥 campfire scene, deployment, live test
@@ -143,5 +145,5 @@ Changed: `engine.js`, `server.js`, `public/app.js`, `public/index.html`, `test_e
 ### Not done yet / next
 - A full live campaign on the deployed site (every role, every vote case, every transition, 4-player games to the maximum) with `node test_live.js`, to hunt the bugs reported while playing. **Not run yet at the time of this note: no result is claimed here.**
 - The last saved report (`screenshots/live_rapport.json`, made before the campfire scene) had 14 of 15 games fine on composition 3; the failure was at role selection (3 roles chosen instead of 4, validate button disabled) and still needs to be investigated.
-- The assistant could not view the rendered scene (screenshots are on your disk), so the look of the campfire is for you to judge.
+- The rendered scene was checked on a real screenshot (`screenshots/05_defense.png` from `test_ui.js`): forest, moon and fire in the middle, 6 characters in a circle, the local player at the bottom in front of the fire, crown on the Chief, dead players greyed out with their revealed role, narrator subtitles on top. Looks as intended.
 
