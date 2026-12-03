@@ -356,7 +356,7 @@ function game0() {
       case 'sorciere': {
         const vic = a.victim;
         b = wait(`Sorcière : ${vic ? `les loups ont attaqué <b>${nm(vic)}</b>.` : 'personne n\'est attaqué cette nuit.'} Potion de vie : ${a.heal ? '✔' : '✖ utilisée'} · Potion de mort : ${a.poison ? '✔' : '✖ utilisée'}`);
-        if (poison) b += wait('Choisis qui empoisonner :') + pick(others, 'pois');
+        if (poison && a.poison) b += wait('Choisis qui empoisonner :') + pick(others, 'pois');
         else b += `<div class="row">${a.heal && vic ? `<button ${gact('data-k="heal"')}>🧪 Sauver ${nm(vic)}</button>` : ''}${a.poison ? `<button ${gact('data-k="poisonmode"')}>☠️ Empoisonner…</button>` : ''}<button class="ghost" ${gact('data-k="done"')}>Terminer</button></div>`;
         break;
       }
@@ -425,7 +425,7 @@ app.addEventListener('click', e => {
     else if (k === 'heal') T({ do: 'heal' });
     else if (k === 'done') T({ do: 'done' });
     else if (k === 'poisonmode') { poison = true; render(); }
-    else if (k === 'pois') T({ do: 'poison', target: id });
+    else if (k === 'pois') { poison = false; T({ do: 'poison', target: id }); }
     else if (k === 'servtake') T({ do: 'take' });
     else if (k === 'servno') T({ do: 'no' });
     else if (k === 'second') T({ do: 'second' });
