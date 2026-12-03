@@ -170,10 +170,14 @@ setInterval(() => {
 const nameOf = id => (S.players.find(p => p.id === id) || {}).name || '?';
 const isAlive = id => !S.g || S.g.alive[id];
 const total = () => Object.values(S.roles).reduce((a, b) => a + b, 0);
-function card(p, cls = '', act = '') {
+function subOf(p) {
   const g = S.g; let sub = '';
   if (g) { const rv = g.rev[p.id]; sub = !g.alive[p.id] ? `☠️ ${rv ? roleInfo(rv).icon + ' ' + roleInfo(rv).name : 'Mort'}` : (S.chief === p.id ? '👑 Chef' : (g.idiot[p.id] ? '🤡 sans vote' : (g.muted === p.id ? '🤐 muet' : ''))); if (g.winner && g.alive[p.id] && rv) sub = roleInfo(rv).icon + ' ' + roleInfo(rv).name; }
   else sub = S.chief === p.id ? '👑 Chef du village' : S.host === p.id ? 'Hôte' : '';
+  return sub;
+}
+function card(p, cls = '', act = '') {
+  const g = S.g, sub = subOf(p);
   const dead = g && !g.alive[p.id];
   return `<div class="pl ${cls} ${dead ? 'dead' : ''} ${S.chief === p.id ? 'chief' : ''} ${p.id === me ? 'me' : ''} ${S.voted.includes(p.id) && S.phase === 'vote' ? 'voted' : ''} ${g && g.dv.includes(p.id) && g.step === 'dayvote' ? 'voted' : ''}" data-pid="${p.id}" ${act}>
   <div class="av">${esc((p.name[0] || '?').toUpperCase())}</div><b>${esc(p.name)}${p.id === me ? ' (toi)' : ''}</b><i>${sub}</i></div>`;
@@ -184,7 +188,9 @@ const head = () => `<header><div class="logo">🩸 Loup-Garou</div>
   <button class="ghost" data-act="sound">${window.FX && FX.enabled ? '🔊 Son' : '🔈 Son coupé'}</button>
   <button class="ghost" data-act="narr" title="Voix du narrateur (français)">${window.NARR && NARR.enabled ? '📖 Narrateur' : '📕 Narrateur coupé'}</button>
   <button class="ghost" data-act="leave">Quitter</button></header>`;
-const list = (ps, cls, mk) => `<div class="players">${ps.map(p => card(p, cls, mk(p))).join('')}</div>`;
+/* Hors salle d'attente, la liste des joueurs devient la scène du feu de camp (camp.js). Dans game(), la liste demandée est captuée puis affichée en haut. */
+let CAPON = false, CAP = null;
+const list = (ps, cls, mk) => CAPON ? (CAP = { ps, cls, mk }, '') : (S.phase === 'lobby' ? `<div class="players">${ps.map(p => card(p, cls, mk(p))).join('')}</div>` : circle(ps, cls, mk));
 const gact = (extra) => `data-act="g" ${extra}`;
 
 /* Met à jour le DOM sans le remplacer : les boutons déjà affichés restent les mêmes nœuds, donc un clic en cours
@@ -265,6 +271,12 @@ function roleCard() {
   return `<div class="rolecard ${r.camp}"><span class="big">${r.icon}</span><div><h3>${esc(r.name)}${PV.alive ? '' : ' ☠️'}</h3><p>${pw}</p>${mutedNote}${notes.map(n => `<p class="note">${n}</p>`).join('')}</div></div>`;
 }
 function game() {
+  CAPON = true; CAP = null; let html = '';
+  try { html = game0(); } finally { CAPON = false; }
+  const sp = CAP || { ps: [], cls: '', mk: () => '' }; CAP = null;
+  return circle(sp.ps, sp.cls, sp.mk) + html;
+}
+function game0() {
   const g = S.g, P = S.players, A = P.filter(p => g.alive[p.id]), a = PV && PV.act, isChief = S.chief === me;
   const others = A.filter(p => p.id !== me);
   const ri = id => { const r = roleInfo(id); return r.icon + ' ' + esc(r.name); };
@@ -273,7 +285,7 @@ function game() {
   let h = roleCard();
   const log = `<div class="log">${g.log.map(l => `<p>${esc(l)}</p>`).join('')}</div>`;
   // liste à sélection multiple (Cupidon, Flûtiste, Bouc) : clic = coche / décoche
-  const sc = (cands, max) => `<div class="players">${cands.map(p => card(p, 'pick ' + (sel.includes(p.id) ? 'sel' : ''), gact(`data-k="sel" data-max="${max}" data-id="${p.id}"`))).join('')}</div>`;
+  const sc = (cands, max) => list(cands, p => 'pick ' + (sel.includes(p.id) ? 'sel' : ''), p => gact(`data-k="sel" data-max="${max}" data-id="${p.id}"`));
   const pick = (cands, k) => list(cands, 'pick', p => gact(`data-k="${k}" data-id="${p.id}"`));
   const juge = PV && PV.canSecond ? `<button class="ghost" ${gact('data-k="second"')}>⚖️ Exiger un second vote (1 seule fois)</button>` : (PV && PV.jugeReq ? '<p class="hint">⚖️ Tu as exigé un second vote après celui-ci.</p>' : '');
 
