@@ -44,9 +44,9 @@ function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('o
 
 /* ---------- ACCUEIL ---------- */
 function home() {
-  document.body.classList.remove('night');
+  document.body.classList.remove('night', 'day');
   app.innerHTML = `
-  <h1 class="title">LOUP-GAROU</h1><p class="sub">LA NUIT TOMBE SUR LE VILLAGE</p>
+  <img class="brand" src="img/logo.webp" alt=""><h1 class="title">LOUP-GAROU</h1><p class="sub">LA NUIT TOMBE SUR LE VILLAGE</p>
   <div class="panel home">
     <label>Ton nom</label><input id="name" maxlength="16" placeholder="Villageois">
     <label>Nombre de joueurs</label><select id="size">${Array.from({ length: 15 }, (_, i) => i + 4).map(n => `<option ${n === 8 ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -64,7 +64,50 @@ async function mic() {
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch (e) { toast('Micro refusé ou indisponible (utilise localhost ou HTTPS).'); }
 }
+/* ---------- CONNEXION : battement de coeur + reconnexion automatique (reprise de la place) ---------- */
+let sess = null, hb = null, lastRx = 0, reconnecting = false, leaving = false;
+const nap = ms => new Promise(r => setTimeout(r, ms));
+const wsUrlNow = () => window.LOUP_WS ? String(window.LOUP_WS).trim() : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+function openWS(ms) {
+  return new Promise(res => {
+    let w, done = false; try { w = new WebSocket(wsUrlNow()); } catch (e) { return res(null); }
+    const t = setTimeout(() => { if (!done) { done = true; try { w.close(); } catch (e) {} res(null); } }, ms);
+    w.onopen = () => { if (done) { try { w.close(); } catch (e) {} return; } done = true; clearTimeout(t); res(w); };
+    w.onclose = () => { if (!done) { done = true; clearTimeout(t); res(null); } };
+  });
+}
+function bind(w) {
+  ws = w; lastRx = Date.now();
+  w.onmessage = e => { lastRx = Date.now(); let m; try { m = JSON.parse(e.data); } catch (x) { return; } onMsg(m); };
+  w.onclose = () => { if (w !== ws) return; if (me && !leaving) reconnect(); };
+  clearInterval(hb);
+  hb = setInterval(() => {
+    if (!ws || ws.readyState !== 1) return;
+    if (Date.now() - lastRx > 50000) { try { ws.close(); } catch (e) {} return; }   // plus rien depuis 50 s : connexion morte -> reconnexion
+    try { ws.send('{"t":"ping"}'); } catch (e) {}
+  }, 15000);
+}
+async function reconnect() {
+  if (reconnecting || !sess) return;
+  reconnecting = true; toast('Connexion perdue : reconnexion\u2026');
+  const t0 = Date.now(); let n = 0;
+  while (sess && !leaving && Date.now() - t0 < 60000) {
+    const w = await openWS(Math.min(10000, 4000 + n * 2000)); n++;
+    if (w && sess) {
+      bind(w); w.send(JSON.stringify({ t: 'resume', code: sess.code, id: sess.id, tok: sess.tok }));
+      const t1 = Date.now();
+      while (reconnecting && ws === w && w.readyState === 1 && Date.now() - t1 < 8000) await nap(150);
+      if (!reconnecting) return;                                   // le serveur a repondu : on est de retour
+      try { w.close(); } catch (e) {}
+    }
+    if (!sess) break;
+    await nap(Math.min(3000, 800 + n * 400));
+  }
+  reconnecting = false;
+  if (sess && !leaving) { toast('Connexion perdue.'); reset(); home(); }
+}
 async function start(first) {
+  leaving = false; reconnecting = false;
   const wsUrl = window.LOUP_WS ? String(window.LOUP_WS).trim() : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
   const micP = Promise.race([mic(), new Promise(r => setTimeout(r, 12000))]);
   let opened = false;
@@ -81,14 +124,21 @@ async function start(first) {
   }
   if (!opened) return toast('Serveur injoignable. R\u00e9essaie dans une minute.');
   await micP;
-  ws.onmessage = e => onMsg(JSON.parse(e.data));
-  ws.onclose = () => { if (me) { toast('Connexion perdue.'); reset(); home(); } };
+  bind(ws);
   tx(first);
 }
-function reset() { window.NARR && NARR.stop(); peers.forEach(p => { p.pc.close(); p.el && p.el.remove(); }); peers.clear(); analysers.length = 0; me = null; S = null; PV = null; myVote = null; }
+function reset() { window.NARR && NARR.stop(); peers.forEach(p => { p.pc.close(); p.el && p.el.remove(); }); peers.clear(); analysers.length = 0; me = null; S = null; PV = null; myVote = null; sess = null; reconnecting = false; }
 function onMsg(m) {
-  if (m.t === 'hello') { me = m.id; if (stream) watch(me, stream); }
-  else if (m.t === 'err') { toast(m.m); if (!S) ws.close(); }
+  if (m.t === 'hello') {
+    me = m.id; if (m.tok) sess = { code: m.code, id: m.id, tok: m.tok };
+    if (m.resumed) { reconnecting = false; toast('Reconnect\u00e9 \u2713'); } else if (stream) watch(me, stream);
+  }
+  else if (m.t === 'pong') { /* battement de coeur */ }
+  else if (m.t === 'err') {
+    toast(m.m);
+    if (m.fatal) { reconnecting = false; sess = null; reset(); home(); }
+    else if (!S) ws.close();
+  }
   else if (m.t === 'state') {
     const prevS = S; S = m.s; PV = m.p;
     try { window.FX && FX.onState(prevS, S, me); } catch (e) { console.error(e); }
@@ -97,7 +147,9 @@ function onMsg(m) {
     const k = PV && PV.act ? PV.act.kind : null;
     if (k !== selFor) { sel = []; selFor = k; }          // sélection multiple (Cupidon, Flûtiste, Bouc) remise à zéro à chaque nouvelle étape
     if (k !== 'sorciere') poison = false;
-    syncPeers(); applyAudio(); render();
+    try { syncPeers(); } catch (e) { console.error(e); }      // une erreur vocale ne doit JAMAIS empecher l'affichage de l'etat du jeu
+    try { applyAudio(); } catch (e) { console.error(e); }
+    render();
   } else if (m.t === 'sig') onSig(m.from, m.data);
 }
 
@@ -182,7 +234,7 @@ function card(p, cls = '', act = '') {
   return `<div class="pl ${cls} ${dead ? 'dead' : ''} ${S.chief === p.id ? 'chief' : ''} ${p.id === me ? 'me' : ''} ${S.voted.includes(p.id) && S.phase === 'vote' ? 'voted' : ''} ${g && g.dv.includes(p.id) && g.step === 'dayvote' ? 'voted' : ''}" data-pid="${p.id}" ${act}>
   <div class="av">${esc((p.name[0] || '?').toUpperCase())}</div><b>${esc(p.name)}${p.id === me ? ' (toi)' : ''}</b><i>${sub}</i></div>`;
 }
-const head = () => `<header><div class="logo">🩸 Loup-Garou</div>
+const head = () => `<header><div class="logo"><img src="img/favicon.png" alt="">Loup-Garou</div>
   <div class="code" data-act="copy" title="Copier le code">Salle <b>${S.code}</b></div>
   <button class="ghost" data-act="mute">${muted ? '🔇 Micro coupé' : '🎙️ Micro actif'}</button>
   <button class="ghost" data-act="sound">${window.FX && FX.enabled ? '🔊 Son' : '🔈 Son coupé'}</button>
@@ -215,6 +267,7 @@ function patchDOM(root, html) { const t = document.createElement('template'); t.
 function render() {
   if (!S) return home();
   document.body.classList.toggle('night', S.phase === 'game' && S.g.step === 'night');
+  document.body.classList.toggle('day', S.phase === 'game' && S.g.step !== 'night');
   let h = head();
   const P = S.players;
   if (S.phase === 'lobby') {
@@ -408,7 +461,7 @@ app.addEventListener('click', e => {
   else if (a === 'sound') { FX.init(); FX.toggle(); if (FX.enabled) FX.click(); render(); }
   else if (a === 'narr') { NARR.init(); NARR.toggle(); render(); }
   else if (a === 'copy') { navigator.clipboard && navigator.clipboard.writeText(S.code); toast('Code copié : ' + S.code); }
-  else if (a === 'leave') { ws.close(); reset(); home(); }
+  else if (a === 'leave') { leaving = true; sess = null; try { ws.send('{"t":"leave"}'); } catch (e) {} try { ws.close(); } catch (e) {} reset(); home(); }
   else if (a === 'g') {
     const k = el.dataset.k, T = o => tx({ t: 'act', ...o });
     if (k === 'sel') { const max = +el.dataset.max || 99; sel = sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id].slice(-max); render(); }

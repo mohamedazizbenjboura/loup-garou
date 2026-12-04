@@ -26,6 +26,7 @@ const rooms = new Map();
 // keep-alive: stops proxies (Render...) from closing idle WebSockets
 setInterval(() => wss.clients.forEach(c => { try { if (c.readyState === 1) c.ping(); } catch (e) {} }), 25000).unref();
 const uid = () => Math.random().toString(36).slice(2, 10);
+const GRACE = +(process.env.GRACE_MS || 20000);   // delai laisse a un joueur deconnecte pour revenir (reconnexion) avant d'etre retire de la partie
 const newCode = () => { let c; do { c = Math.random().toString(36).slice(2, 6).toUpperCase(); } while (rooms.has(c)); return c; };
 const send = (ws, m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 const clean = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 16);
@@ -35,25 +36,41 @@ function bc(r) { const s = E.pub(r); for (const p of r.players.values()) if (p.w
 
 /* ================= RÉSEAU ================= */
 wss.on('connection', ws => {
-  const id = uid(); let room = null;
+  let id = uid(), room = null;
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
+    if (m.t === 'ping') return send(ws, { t: 'pong' });
+    if (m.t === 'resume' && !room) {                              // reconnexion : le joueur reprend sa place (meme id, meme role)
+      const r0 = rooms.get(String(m.code || '').toUpperCase().trim()), p0 = r0 && r0.players.get(String(m.id || ''));
+      if (!r0 || !p0 || p0.left || !p0.tok || p0.tok !== m.tok) return send(ws, { t: 'err', m: 'Session expir\u00e9e : la partie t\u2019a retir\u00e9.', fatal: true });
+      if (p0.timer) { clearTimeout(p0.timer); p0.timer = null; }
+      const old = p0.ws; p0.ws = ws; id = p0.id; room = r0;
+      if (old && old !== ws) { try { old.close(); } catch (e) {} }
+      send(ws, { t: 'hello', id, tok: p0.tok, code: r0.code, resumed: true }); bc(r0); return;
+    }
+    if (m.t === 'leave' && room) {                               // depart volontaire : pas de delai de grace
+      const r1 = room, p1 = r1.players.get(id); room = null;
+      if (p1) { if (p1.timer) clearTimeout(p1.timer); p1.ws = null; dropPlayer(r1, id); }
+      return;
+    }
     if (m.t === 'create' && !room) {
       const size = Math.min(18, Math.max(4, parseInt(m.size) || 8));
       room = { code: newCode(), size, host: id, phase: 'lobby', players: new Map(), roles: {}, votes: {}, cands: [], chief: null, speaker: null, round: 0, tally: null, g: null };
       rooms.set(room.code, room);
-      room.players.set(id, { id, name: clean(m.name) || 'Villageois', ws });
-      send(ws, { t: 'hello', id }); bc(room); return;
+      const tok = uid() + uid();
+      room.players.set(id, { id, name: clean(m.name) || 'Villageois', ws, tok });
+      send(ws, { t: 'hello', id, tok, code: room.code }); bc(room); return;
     }
     if (m.t === 'join' && !room) {
       const r = rooms.get(String(m.code || '').toUpperCase().trim());
       if (!r) return send(ws, { t: 'err', m: 'Salle introuvable.' });
       if (r.phase !== 'lobby' || r.players.size >= r.size) return send(ws, { t: 'err', m: 'Salle pleine ou partie en cours.' });
       room = r;
-      r.players.set(id, { id, name: clean(m.name) || 'Villageois', ws });
+      const tok = uid() + uid();
+      r.players.set(id, { id, name: clean(m.name) || 'Villageois', ws, tok });
       if (r.players.size === r.size) r.phase = 'roles';
-      send(ws, { t: 'hello', id }); bc(r); return;
+      send(ws, { t: 'hello', id, tok, code: r.code }); bc(r); return;
     }
     if (!room) return;
     const r = room;
@@ -94,7 +111,18 @@ wss.on('connection', ws => {
   });
   ws.on('close', () => {
     if (!room) return;
-    const r = room, p = r.players.get(id); if (!p) return;
+    const r = room, p = r.players.get(id); if (!p || p.ws !== ws) return;     // ancienne connexion deja remplacee par une reconnexion
+    p.ws = null;
+    if (p.timer) clearTimeout(p.timer);
+    p.timer = setTimeout(() => { p.timer = null; if (p.ws || !r.players.has(p.id)) return; dropPlayer(r, p.id); }, GRACE);
+    if (p.timer.unref) p.timer.unref();
+  });
+});
+
+/* retire vraiment un joueur (apres le delai de grace, ou s'il quitte volontairement) */
+function dropPlayer(r, id) {
+  {
+    const p = r.players.get(id); if (!p) return;
     if (r.phase === 'game' && r.g) {
       E.playerLeft(r, id);                                   // meurt, passe les étapes en attente, vérifie la victoire
       if (![...r.players.values()].some(x => !x.left)) return rooms.delete(r.code);
@@ -112,8 +140,8 @@ wss.on('connection', ws => {
       else if (r.phase === 'roles' || r.phase === 'vote') { r.cands = r.cands.filter(c => r.players.has(c)); if (r.phase === 'roles') r.roles = {}; }
     }
     bc(r);
-  });
-});
+  }
+}
 
 if (require.main === module) server.listen(PORT, () => console.log(`🩸 Loup-Garou prêt sur http://localhost:${PORT}`));
 module.exports = server;

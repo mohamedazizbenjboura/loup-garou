@@ -51,7 +51,7 @@ function startGame(r) {
       for (let i = n; i < list.length; i++) if (list[i] === 'voleur') { const j = list.findIndex((x, k) => k < n && x !== 'voleur'); [list[i], list[j]] = [list[j], list[i]]; }
     }
   }
-  const ids = order(r), roles = {}, al = {};
+  const ids = order(r), roles = {}, al = Object.create(null);   // sans prototype : '__proto__', 'constructor'... ne sont jamais des joueurs vivants
   ids.forEach((id, i) => { roles[id] = list[i]; al[id] = true; });
   const com = list.includes('comedien') ? ((r.rig && r.rig.com) ? [...r.rig.com] : shuffle([...COM_POOL], rf).slice(0, 3)) : [];
   r.g = {
@@ -299,7 +299,7 @@ function finishElim(r, v, take, cont) {
 /* ---------------- Actions des joueurs ---------------- */
 function act(r, id, m) {
   const g = r.g; if (!g || r.phase !== 'game' || g.winner) return false;
-  const al = t => !!(t && g.alive[t]);
+  const al = t => typeof t === 'string' && Object.prototype.hasOwnProperty.call(g.alive, t) && !!g.alive[t];
   const step = g.step;
   if (step === 'hunter') { if (id === g.actor && al(m.target)) { g.log = [`🏹 ${nm(r, id)} tire !`]; const c = g.cont; g.actor = null; die(r, [m.target], 'tir du chasseur', 'hunter'); settle(r, c); return true; } return false; }
   if (step === 'succ') { if (id === g.actor && al(m.target) && m.target !== id) { r.chief = m.target; g.log.push(`👑 ${nm(r, m.target)} devient Chef du village`); const c = g.cont; g.actor = null; settle(r, c); return true; } return false; }
