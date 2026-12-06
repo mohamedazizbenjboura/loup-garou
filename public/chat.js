@@ -10,8 +10,8 @@
 (function () {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const CHAT = window.CHAT = { stt: false, tts: false, min: window.innerWidth < 700 };
-  try { CHAT.tts = localStorage.getItem('loup_tts') === '1'; } catch (e) {}
-  let box, logEl, form, input, btnStt, btnTts, btnMin, st = null, lastKey = '', lastSpoken = 0, rec = null;
+  try { CHAT.tts = localStorage.getItem('loup_tts') !== '0'; } catch (e) { CHAT.tts = true; }     // voix des robots ACTIVE par défaut (ils ne parlent que lorsqu'ils ont la parole)
+  let box, logEl, form, input, btnStt, btnTts, btnMin, st = null, lastKey = '', lastSpoken = 0, rec = null, botTalking = 0, lastSpeaker = null;
 
   // Le chat écrit est ouvert à tout moment de la partie (nuit, jour, défense, vote, fin) pour tous les vivants non muets
   const showNow = () => !!(st && st.S.phase === 'game' && st.S.g);
@@ -22,8 +22,8 @@
   };
   const canVoice = () => {                                           // on ne transcrit que quand ta voix est réellement « ouverte » aux autres
     if (!canWrite() || (typeof muted !== 'undefined' && muted)) return false;
-    const { S, me } = st, step = S.g.step;
-    return step === 'dayvote' || S.speaker === me;
+    const { S, me } = st;
+    return S.speaker === me;                                         // micro ouvert = c'est ton tour de parole (le Chef t'a donné la parole)
   };
 
   function build() {
@@ -83,21 +83,30 @@
   }
 
   /* ---- lecture à voix haute des robots ---- */
-  function stopSpeech() { try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} }
+  function stopSpeech() { if (!botTalking) return; botTalking = 0; try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} }   // ne coupe le Narrateur que si un robot parlait
   function speakNew() {
     const msgs = (st.S.chat || []);
-    if (!msgs.length) return;
+    const sp = st.S.speaker;
+    if (lastSpeaker && lastSpeaker !== sp && botTalking) {            // la parole a changé (le Chef a coupé / passé) : le robot se tait aussitôt
+      const prev = (st.S.players || []).find(p => p.id === lastSpeaker);
+      if (prev && prev.bot) stopSpeech();
+    }
+    lastSpeaker = sp;
+    if (!msgs.length) { lastSpoken = 0; speakNew.p = true; return; }
+    if (!speakNew.p) { speakNew.p = true; lastSpoken = msgs[msgs.length - 1].i; return; }      // premier état reçu (ou reconnexion) : on ne relit pas l'historique
+    if (msgs[msgs.length - 1].i < lastSpoken) lastSpoken = 0;                                  // nouvelle partie : la numérotation des messages repart de 1
     const fresh = msgs.filter(m => m.i > lastSpoken);
     lastSpoken = msgs[msgs.length - 1].i;
     if (!CHAT.tts || !window.speechSynthesis) return;
     for (const m of fresh) {
-      if (!m.bot) continue;
+      if (!m.bot || !m.v) continue;                                    // seuls les messages dits « à voix haute » (robot qui a la parole) sont lus
       try {
         const u = new SpeechSynthesisUtterance(m.text); u.lang = 'fr-FR';
         let h = 0; for (const c of m.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
         u.pitch = 0.8 + (h % 7) * 0.09; u.rate = 1.02 + ((h >> 3) % 4) * 0.04;
         const v = speechSynthesis.getVoices().filter(x => /^fr/i.test(x.lang));
         if (v.length) u.voice = v[h % v.length];
+        botTalking++; u.onend = u.onerror = () => { botTalking = Math.max(0, botTalking - 1); };
         speechSynthesis.speak(u);
       } catch (e) {}
     }

@@ -176,7 +176,7 @@
     const ctxOf = x => ({ night: x.night, roles: S.roles || {}, dead: deadCounts(x) });
 
     // (a) fin de la nuit : les derniers rôles se rendorment
-    if (leaving) out.push(...plan(pg.awake, null, ctxOf(pg)));
+    if (leaving) { out.push(...plan(pg.awake, null, ctxOf(pg))); if (out.length) out[out.length - 1].pause = 1800; }   // silence avant le lever du soleil : le dernier rôle finit, PUIS le jour se lève
 
     // (b) les morts — précédées des lignes du journal qui les expliquent (règles `pre`), suivies des autres (silence, Corbeau, ours…)
     const rules = newLines(pg ? pg.log : [], g.log || []).map(ruleMatch).filter(Boolean);
@@ -302,6 +302,7 @@
     if (!it) { duck(false); hide(); return; }
     const gen = B.gen, chunks = N.splitText(it.text); let i = 0;
     B.busy = true; B.spoken++; B.last = it.text; show(it.text); duck(true);
+    if (it.kind === 'dawn') { try { root.FX && root.FX.dawnStart && root.FX.dawnStart(); } catch (e) {} }     // le soleil ne se lève qu'au moment où le Narrateur l'annonce, après le dernier rôle
     const next = () => {
       if (gen !== B.gen) return;
       if (i >= chunks.length) { B.busy = false; setTimeout(pump, it.pause); return; }
@@ -331,6 +332,7 @@
     while (B.q.length > 14) { const k = B.q.findIndex(x => x.maxAge); if (k < 0) break; B.q.splice(k, 1); B.dropped++; }
     pump();
   };
+  N.idle = () => !B.enabled || (!B.busy && B.q.length === 0);       // le Narrateur a fini de parler (ou il est coupé)
   N.stats = () => ({ enabled: B.enabled, said: B.said.length, spoken: B.spoken, dropped: B.dropped, queue: B.q.length, tts: BROWSER ? N.canSpeak() : false, voice: B.voice ? B.voice.name : null, last: B.last });
 
   if (typeof module === 'object' && module.exports) module.exports = N;

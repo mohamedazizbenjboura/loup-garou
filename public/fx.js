@@ -168,6 +168,19 @@
   let cine = null, cineT = null;
   const stars = n => Array.from({ length: n }, () => `<i style="left:${rnd(0, 100).toFixed(1)}%;top:${rnd(0, 70).toFixed(1)}%;animation-delay:${rnd(0, 3).toFixed(1)}s;transform:scale(${rnd(.4, 1.3).toFixed(2)})"></i>`).join('');
   const NIGHT_SUB = { 1: 'Le village s\'endort… les rôles s\'éveillent un à un.', 2: 'Les loups ont goûté au sang… ils reviennent.' };
+  const roman = n => { const R = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]; let s = ''; if (n > 39) return String(n); for (const [v, c] of R) while (n >= v) { s += c; n -= v; } return s; };
+  /* Paysage de la nuit : crêtes, forêt de pins et village aux fenêtres allumées (SVG généré, aucune image) */
+  const pine = (x, y, s) => `<polygon points="${x},${y - 82 * s} ${x + 17 * s},${y - 44 * s} ${x + 8 * s},${y - 44 * s} ${x + 25 * s},${y - 8 * s} ${x + 9 * s},${y - 8 * s} ${x + 9 * s},${y} ${x - 9 * s},${y} ${x - 9 * s},${y - 8 * s} ${x - 25 * s},${y - 8 * s} ${x - 8 * s},${y - 44 * s} ${x - 17 * s},${y - 44 * s}"/>`;
+  const house = (x, y, w, h, lit) => `<rect x="${x}" y="${y - h}" width="${w}" height="${h}"/><polygon points="${x - 7},${y - h} ${x + w / 2},${y - h - w * .5} ${x + w + 7},${y - h}"/><rect x="${x + w * .7}" y="${y - h - w * .5}" width="7" height="${w * .38}"/>${lit ? `<rect class="win w${lit}" x="${x + w * .22}" y="${y - h * .68}" width="${w * .22}" height="${h * .3}"/><rect class="win w${(lit % 3) + 1}" x="${x + w * .58}" y="${y - h * .68}" width="${w * .2}" height="${h * .3}"/>` : ''}`;
+  const LAND = (() => {
+    const far = 'M0 400V248C130 214 250 262 380 236S620 190 760 226 1000 262 1150 220 1420 200 1600 244V400Z';
+    const mid = 'M0 400V300C160 262 300 318 470 290S760 250 940 292 1260 322 1400 284 1540 270 1600 286V400Z';
+    let p = '';
+    [[30, 330, .9], [86, 340, 1.15], [150, 322, .8], [1240, 326, 1], [1310, 338, 1.25], [1380, 322, .85], [1450, 336, 1.1], [1530, 326, .9], [1580, 342, 1.2], [210, 344, 1.3]].forEach(a => { p += pine(...a); });
+    let v = '';
+    [[560, 356, 46, 30, 1], [630, 360, 38, 24, 2], [700, 358, 52, 34, 3], [790, 362, 42, 26, 1], [860, 357, 48, 32, 2], [940, 361, 40, 25, 3]].forEach(a => { v += house(...a); });
+    return `<svg class="land" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path class="far" d="${far}"/><path class="mid" d="${mid}"/><g class="near">${p}${v}<rect x="0" y="362" width="1600" height="40"/></g></svg>`;
+  })();
   FX.cinematic = function (kind, o = {}) {
     if (!cine) { cine = document.createElement('div'); cine.id = 'cine'; document.body.appendChild(cine); }
     clearTimeout(cineT);
@@ -175,8 +188,8 @@
     const T = o.title || '', S = o.sub || '';
     let h = '';
     if (kind === 'night1' || kind === 'night') {
-      h = `<div class="c-night ${kind === 'night' && night >= 2 ? 'blood' : ''} ${big ? 'slow' : ''}"><div class="stars">${stars(60)}</div><div class="moon"></div><div class="hills"></div>
-        <div class="wolf">🐺</div><div class="ctitle"><small>${night === 1 ? 'La première nuit' : 'La nuit tombe'}</small><h1>NUIT ${night}</h1><p>${NIGHT_SUB[night] || 'Qui sera la prochaine victime ?'}</p></div></div>`;
+      h = `<div class="c-night ${kind === 'night' && night >= 2 ? 'blood' : ''} ${big ? 'slow' : ''}"><div class="stars">${stars(70)}</div><div class="aura"></div><div class="moon"><i></i><i></i><i></i></div>${LAND}<div class="mist"></div>
+        <div class="wolf">🐺</div><div class="ctitle"><small>${night === 1 ? 'La première nuit' : 'La nuit tombe'}</small><h1><span>Nuit</span> <b>${roman(night)}</b></h1><hr><p>${NIGHT_SUB[night] || 'Qui sera la prochaine victime ?'}</p></div></div>`;
     } else if (kind === 'dawn') {
       h = `<div class="c-dawn"><div class="sun"></div><div class="rays"></div><div class="ctitle"><small>${o.sub || ''}</small><h1>${T || 'LE JOUR SE LÈVE'}</h1></div></div>`;
     } else if (kind === 'kill') {
@@ -194,6 +207,14 @@
 
   /* ---------- Réaction aux changements d'état du jeu ---------- */
   const nm = (S, id) => ((S.players.find(p => p.id === id)) || {}).name || '?';
+  let dawnPend = null, dawnTimer = null;
+  FX.holdNight = false;                              // vrai entre la fin de la nuit et le lever du soleil : l'écran reste « nuit »
+  FX.dawnStart = function () {
+    if (!dawnPend) return;
+    const f = dawnPend; dawnPend = null; clearTimeout(dawnTimer); FX.holdNight = false;
+    try { window.render && window.render(); } catch (e) {}
+    f();
+  };
   FX.onState = function (prev, S, me) {
     if (!ctx) return;
     const g = S.g, pg = prev && prev.g;
@@ -216,9 +237,15 @@
     }
     if (g.step === 'night' && g.cue === 'loups' && !(pg && pg.step === 'night' && pg.night === g.night && pg.cue === 'loups')) setTimeout(() => FX.howl(), newNight ? nightDelay + (g.night === 1 ? 5400 : 3800) : 200);
     if (dawn) {
-      FX.music('day'); FX.bell(); FX.whoosh(true);
-      FX.cinematic('dawn', { title: 'LE JOUR SE LÈVE', sub: 'Jour ' + g.night });
-      if (died.length) setTimeout(() => { FX.kill(); FX.cinematic('kill', { title: names, sub: died.length > 1 ? 'Le village pleure ses morts' : 'Le village pleure l\'un des siens' }); }, 2600);
+      /* Le soleil se lève APRÈS le dernier rôle : on attend que le Narrateur ait fini de rendormir le dernier rôle et annonce l'aube (FX.dawnStart, appelé par narrator.js).
+         Sans Narrateur : courte pause après la dernière action. Garde-fou si la voix ne répond jamais. */
+      const run = () => {
+        FX.music('day'); FX.bell(); FX.whoosh(true);
+        FX.cinematic('dawn', { title: 'LE JOUR SE LÈVE', sub: 'Jour ' + g.night });
+        if (died.length) setTimeout(() => { FX.kill(); FX.cinematic('kill', { title: names, sub: died.length > 1 ? 'Le village pleure ses morts' : 'Le village pleure l\'un des siens' }); }, 2600);
+      };
+      clearTimeout(dawnTimer); dawnPend = run; FX.holdNight = true;
+      dawnTimer = setTimeout(FX.dawnStart, (window.NARR && window.NARR.enabled) ? 45000 : 3500);   // pause visible entre le dernier rôle et le lever du soleil
     }
     if (g.step === 'defense' && !(pg && pg.step === 'defense' && pg.def && g.def && pg.def.cur === g.def.cur)) {
       FX.music('tension'); FX.sting();

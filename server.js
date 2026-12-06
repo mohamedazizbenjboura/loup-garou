@@ -56,7 +56,7 @@ function castVote(r, id, target) {
 }
 /* Débat écrit (humains, voix transcrite, robots) : visible par tous, uniquement le jour */
 const MAXCHAT = 120;
-function sayMsg(r, id, text) {
+function sayMsg(r, id, text, opts) {
   const p = r.players.get(id), g = r.g;
   if (!p || r.phase !== 'game' || !g || !g.alive[id] || g.muted === id) return false;     // chat écrit ouvert à tout moment (sauf morts et muets)
   text = String(text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220);
@@ -65,7 +65,7 @@ function sayMsg(r, id, text) {
   if (p.lastSay && now - p.lastSay < (p.bot ? 120 : 800)) return false;     // anti-flood
   p.lastSay = now;
   r.chatN = (r.chatN || 0) + 1;
-  (r.chat = r.chat || []).push({ i: r.chatN, id, name: p.name, text, bot: !!p.bot, n: g.night });
+  (r.chat = r.chat || []).push({ i: r.chatN, id, name: p.name, text, bot: !!p.bot, n: g.night, v: !!(opts && opts.voice) });   // v : message dit À VOIX HAUTE (robot qui a la parole) ; sinon texte seul
   if (r.chat.length > MAXCHAT) r.chat.splice(0, r.chat.length - MAXCHAT);
   return true;
 }
@@ -73,6 +73,16 @@ function setSpeaker(r, who) {                                  // un Chef-robot 
   if (E.giveFloor(r, r.chief, who)) bc(r);
 }
 const API = { bc, vote: castVote, say: sayMsg, speaker: setSpeaker };
+
+/* Qui peut mettre fin à la partie pour tout le monde ? Le Chef (s'il est humain et présent) ; sinon l'hôte. */
+function bossOf(r) {
+  const c = r.chief && r.players.get(r.chief);
+  return (c && !c.bot && !c.left) ? c.id : r.host;
+}
+function endParty(r, why) {
+  for (const p of r.players.values()) if (p.ws) send(p.ws, { t: 'closed', m: why });
+  closeRoom(r);
+}
 
 /* ================= RÉSEAU ================= */
 wss.on('connection', ws => {
@@ -85,9 +95,14 @@ wss.on('connection', ws => {
       const r0 = rooms.get(String(m.code || '').toUpperCase().trim()), p0 = r0 && r0.players.get(String(m.id || ''));
       if (!r0 || !p0 || p0.left || !p0.tok || p0.tok !== m.tok) return send(ws, { t: 'err', m: 'Session expir\u00e9e : la partie t\u2019a retir\u00e9.', fatal: true });
       if (p0.timer) { clearTimeout(p0.timer); p0.timer = null; }
+      p0.off = false;
       const old = p0.ws; p0.ws = ws; id = p0.id; room = r0;
       if (old && old !== ws) { try { old.close(); } catch (e) {} }
       send(ws, { t: 'hello', id, tok: p0.tok, code: r0.code, resumed: true }); bc(r0); return;
+    }
+    if (m.t === 'endparty' && room) {                            // « Terminer la partie » : réservé au Chef (ou à l'hôte tant qu'il n'y a pas de Chef humain)
+      if (id !== bossOf(room)) return send(ws, { t: 'err', m: 'Seul le Chef peut mettre fin \u00e0 la partie.' });
+      const r2 = room; room = null; endParty(r2, 'Le Chef a mis fin \u00e0 la partie.'); return;
     }
     if (m.t === 'leave' && room) {                               // depart volontaire : pas de delai de grace
       const r1 = room, p1 = r1.players.get(id); room = null;
@@ -149,10 +164,11 @@ wss.on('connection', ws => {
       bc(r);
     }
   });
-  ws.on('close', () => {
+  ws.on('close', code => {
     if (!room) return;
-    const r = room, p = r.players.get(id); if (!p || p.ws !== ws) return;     // ancienne connexion deja remplacee par une reconnexion
-    p.ws = null;
+    const r = room, p = r.players.get(id); if (!p || p.ws !== ws || r.closed) return;     // ancienne connexion deja remplacee par une reconnexion (ou salle deja fermee)
+    if (code === 1001) { room = null; p.ws = null; if (p.timer) clearTimeout(p.timer); dropPlayer(r, id); return; }   // 1001 = le navigateur a quitte la page (rafraichir / fermer l'onglet) : sortie immediate, pas de place fantome
+    p.ws = null; p.off = true; bc(r);                                       // le Chef voit tout de suite qui est hors ligne
     if (p.timer) clearTimeout(p.timer);
     p.timer = setTimeout(() => { p.timer = null; if (p.ws || !r.players.has(p.id)) return; dropPlayer(r, p.id); }, GRACE);
     if (p.timer.unref) p.timer.unref();

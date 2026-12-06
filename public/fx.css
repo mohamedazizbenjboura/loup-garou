@@ -35,28 +35,48 @@
 .ctitle { position: absolute; left: 0; right: 0; top: 40%; text-align: center; padding: 0 20px; animation: titlein 1.2s .3s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes titlein { from { opacity: 0; transform: translateY(26px) scale(.92); letter-spacing: 18px; } }
 .ctitle small { display: block; font: 700 .95rem Cinzel, serif; letter-spacing: 6px; text-transform: uppercase; color: var(--gold); margin-bottom: 10px; }
-.ctitle h1 { font: 900 clamp(2.4rem, 10vw, 5.6rem)/1 'Cinzel Decorative', Cinzel, serif; color: #fff; text-shadow: 0 0 30px rgba(255, 60, 80, .8), 0 4px 0 #3b0006; }
+.ctitle h1 { font: 800 clamp(2.2rem, 8.5vw, 4.8rem)/1.05 Cinzel, serif; letter-spacing: .06em; color: #fff; text-shadow: 0 0 30px rgba(255, 60, 80, .8), 0 3px 0 #3b0006; }
 .ctitle p { margin-top: 16px; font: 500 1.1rem Cinzel, serif; color: #d8c4e8; text-shadow: 0 2px 8px #000; }
 
-/* Nuit : ciel étoilé, lune qui se lève, collines, loup qui hurle */
-.c-night { position: absolute; inset: 0; background: linear-gradient(180deg, #02000a 0%, #0b0420 55%, #1b0a2a 100%); }
+/* Nuit : ciel étoilé, lune pleine qui se lève derrière les crêtes, village qui s'endort (fenêtres qui s'éteignent), brume */
+.c-night { --m: min(34vw, 230px); position: absolute; inset: 0; overflow: hidden; background: radial-gradient(120% 70% at 50% 108%, #34196a 0%, transparent 62%), linear-gradient(180deg, #010007 0%, #060320 42%, #140a36 78%, #1f0f45 100%); }
 .c-night .stars i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; animation: twinkle 2.4s infinite alternate; }
 @keyframes twinkle { from { opacity: .15; } to { opacity: 1; } }
+.c-night .aura { position: absolute; left: 50%; bottom: 14%; width: 96vmin; height: 96vmin; margin-left: -48vmin; border-radius: 50%; background: radial-gradient(circle, rgba(255, 238, 185, .24) 0, rgba(255, 238, 185, .07) 40%, transparent 66%); opacity: 0; animation: aurain 3.4s ease .9s forwards; }
+@keyframes aurain { to { opacity: 1; } }
 .c-night .moon {
-  position: absolute; left: 50%; width: min(34vw, 240px); aspect-ratio: 1; margin-left: calc(min(34vw, 240px) / -2); border-radius: 50%; bottom: -30%;
-  background: radial-gradient(circle at 35% 35%, #fffbe8, #e9dfae 55%, #b9ab72); box-shadow: 0 0 80px 30px rgba(255, 245, 200, .35), 0 0 220px 80px rgba(255, 240, 180, .18);
-  animation: moonrise 3.6s cubic-bezier(.2, .7, .2, 1) forwards;
+  position: absolute; left: 50%; width: var(--m); height: var(--m); margin-left: calc(var(--m) / -2); border-radius: 50%; bottom: -34%;
+  background: radial-gradient(circle at 36% 32%, #fffdf0 0, #f4ecc2 38%, #d9cd94 72%, #b3a56d 100%); box-shadow: 0 0 60px 14px rgba(255, 244, 200, .38), 0 0 180px 50px rgba(255, 240, 180, .16);
+  animation: moonrise 3.8s cubic-bezier(.2, .7, .2, 1) forwards;
 }
+.c-night .moon i { position: absolute; border-radius: 50%; background: rgba(140, 125, 80, .22); box-shadow: inset 2px 3px 5px rgba(90, 75, 40, .28); }
+.c-night .moon i:nth-child(1) { width: 22%; height: 22%; left: 22%; top: 32%; }
+.c-night .moon i:nth-child(2) { width: 13%; height: 13%; left: 60%; top: 20%; }
+.c-night .moon i:nth-child(3) { width: 17%; height: 17%; left: 56%; top: 58%; }
 .c-night.slow .moon { animation-duration: 5s; }
-@keyframes moonrise { to { bottom: 36%; } }
-.c-night.blood .moon { background: radial-gradient(circle at 35% 35%, #ff9a8a, #d11f2c 55%, #6e0510); box-shadow: 0 0 90px 36px rgba(255, 30, 40, .45), 0 0 240px 90px rgba(255, 20, 30, .25); }
-.c-night.blood { background: linear-gradient(180deg, #0a0004 0%, #230510 55%, #3d0a16 100%); }
-.c-night .hills { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: #020005; clip-path: polygon(0 55%, 8% 40%, 18% 52%, 30% 28%, 42% 48%, 55% 30%, 68% 50%, 80% 26%, 92% 46%, 100% 34%, 100% 100%, 0 100%); }
-.c-night .wolf { position: absolute; left: 50%; bottom: 20%; font-size: clamp(3rem, 12vw, 6rem); filter: brightness(0) drop-shadow(0 0 2px #000); transform: translateX(-50%) scale(.2); opacity: 0; animation: wolfhowl 2.2s 1.6s ease forwards; }
+@keyframes moonrise { to { bottom: 33%; } }
+.c-night.blood { background: radial-gradient(120% 70% at 50% 108%, #6a1226 0%, transparent 62%), linear-gradient(180deg, #080003 0%, #200510 45%, #3a0a18 80%, #4d0e1e 100%); }
+.c-night.blood .moon { background: radial-gradient(circle at 36% 32%, #ffb4a4 0, #e2404a 40%, #a3121f 74%, #5e0610 100%); box-shadow: 0 0 70px 18px rgba(255, 30, 40, .42), 0 0 200px 60px rgba(255, 20, 30, .2); }
+.c-night.blood .moon i { background: rgba(70, 0, 8, .3); box-shadow: inset 2px 3px 5px rgba(40, 0, 4, .35); }
+.c-night.blood .aura { background: radial-gradient(circle, rgba(255, 70, 80, .26) 0, rgba(255, 60, 70, .08) 40%, transparent 66%); }
+.c-night .land { position: absolute; left: 0; bottom: 0; width: 100%; height: 46%; }
+.c-night .land .far { fill: #150b34; } .c-night .land .mid { fill: #0b0624; } .c-night .land .near { fill: #030208; }
+.c-night.blood .land .far { fill: #2a0a1a; } .c-night.blood .land .mid { fill: #170511; }
+.c-night .land .win { fill: #ffc65a; filter: drop-shadow(0 0 5px #ffb12e); animation: winout 1.4s ease forwards; }
+.c-night .land .win.w1 { animation-delay: 1.6s; } .c-night .land .win.w2 { animation-delay: 2.5s; } .c-night .land .win.w3 { animation-delay: 3.3s; }
+@keyframes winout { to { opacity: .05; } }
+.c-night .mist { position: absolute; left: -10%; right: -10%; bottom: 7%; height: 24%; background: linear-gradient(180deg, transparent, rgba(130, 110, 190, .2), transparent); filter: blur(14px); animation: mist 9s ease-in-out infinite alternate; }
+@keyframes mist { to { transform: translateX(6%); } }
+.c-night .wolf { position: absolute; left: 78%; bottom: 30%; font-size: clamp(2.6rem, 9vw, 5rem); filter: brightness(0) drop-shadow(0 0 2px #000); transform: translateX(-50%) scale(.2); opacity: 0; animation: wolfhowl 2.2s 1.8s ease forwards; }
 @keyframes wolfhowl { 30% { opacity: 1; transform: translateX(-50%) scale(1) rotate(-14deg); } 70% { opacity: 1; transform: translateX(-50%) scale(1.05) rotate(-18deg); } 100% { opacity: 0; transform: translateX(-50%) scale(1.1) rotate(-14deg); } }
-.c-night .ctitle { top: 12%; }
-.c-night .ctitle h1 { color: #ede0ff; text-shadow: 0 0 30px rgba(170, 120, 255, .8); }
-.c-night.blood .ctitle h1 { color: #ffd0d0; text-shadow: 0 0 34px rgba(255, 40, 55, .9); }
+.c-night .ctitle { top: 10%; }
+.c-night .ctitle small { color: #e6c983; letter-spacing: .5em; font-size: .78rem; margin-bottom: 14px; }
+.c-night .ctitle h1 { color: #f1e9ff; letter-spacing: .16em; text-transform: uppercase; text-shadow: 0 0 28px rgba(160, 120, 255, .55), 0 2px 0 rgba(0, 0, 0, .5); }
+.c-night .ctitle h1 b { color: #e6c983; font-weight: 700; margin-left: .12em; }
+.c-night .ctitle hr { width: min(260px, 52vw); height: 1px; border: 0; margin: 18px auto 0; background: linear-gradient(90deg, transparent, #e6c983, transparent); }
+.c-night .ctitle p { margin-top: 14px; font: italic 500 1.05rem Cinzel, Georgia, serif; letter-spacing: .04em; color: #cfc2e8; text-shadow: 0 2px 10px #000; }
+.c-night.blood .ctitle h1 { color: #ffdada; text-shadow: 0 0 34px rgba(255, 40, 55, .8), 0 2px 0 rgba(0, 0, 0, .5); }
+.c-night.blood .ctitle p { color: #f0b8c0; }
 
 /* Aube : soleil qui monte, rayons */
 .c-dawn { position: absolute; inset: 0; background: linear-gradient(180deg, #1b0a2a 0%, #6b2a4a 35%, #f0824a 75%, #ffd27a 100%); animation: dawnbg 2.8s ease forwards; }
@@ -93,6 +113,11 @@ body.fxshake #app { animation: shake .6s ease; }
 .c-end.lose { background: radial-gradient(ellipse at center, rgba(90, 0, 10, .75), rgba(0, 0, 0, .95)); }
 .c-end.lose h1 { color: #ff4b57; }
 @media (prefers-reduced-motion: reduce) { #cine *, .pl, .panel { animation-duration: .01s !important; animation-delay: 0s !important; } }
+
+/* Bouton « Terminer la partie » (Chef uniquement) */
+header .ghost.danger { border-color: #ff3b49; color: #ff8a93; }
+header .ghost.danger:hover { background: rgba(255, 40, 55, .18); color: #fff; }
+header .ghost.danger.warn { background: rgba(176, 16, 26, .35); color: #fff; animation: lockpulse 1.4s infinite; }
 
 /* ---------- Narrateur : sous-titres de la voix du jeu ---------- */
 #narr { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 18px); width: min(720px, calc(100vw - 28px)); z-index: 90; pointer-events: none; opacity: 0; transition: opacity .35s ease, transform .35s ease;

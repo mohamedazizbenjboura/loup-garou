@@ -29,6 +29,7 @@ const fill = (t, v) => t.replace(/\{(\w+)\}/g, (_, k) => (v[k] != null ? v[k] : 
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const MAXSAY = 3;          // messages spontanés par robot et par jour
 const MAXREPLY = 3;        // réponses (quand on le cite) par robot et par jour
+const voiceMs = t => 1300 + String(t).length * 62;   // durée estimée de lecture à voix haute d'une phrase (synthèse vocale française ≈ 16 caractères / seconde)
 
 const NAMES = ['Léa', 'Hugo', 'Inès', 'Karim', 'Camille', 'Yanis', 'Sarra', 'Mehdi', 'Lucas', 'Amel', 'Théo', 'Maya', 'Rayan', 'Lina', 'Adam', 'Jade', 'Nael', 'Salma', 'Ilyes', 'Zoé', 'Malek', 'Chloé', 'Walid', 'Nora'];
 
@@ -226,10 +227,10 @@ function delayFor(pl, S) {
   if (pl === 'vote') ms = between(1500, 6000);
   else if (pl === 'tovote') ms = hum ? between(4000, 9000) : between(1500, 3000);      // tout le monde a parlé
   else if (pl === 'floor') ms = hum ? between(2500, 6000) : between(800, 1800);
-  else if (pl === 'pass') ms = hum ? between(9000, 18000) : between(1500, 3000);
+  else if (pl === 'pass') ms = hum ? between(1200, 2600) : between(1500, 3000);        // le Chef (humain) vient de lui donner la parole : il réagit vite et parle seul
   else if (pl === 'chiefpass') ms = between(60000, 90000);
   else if (pl === 'chiefskip') ms = between(65000, 90000);
-  else if (pl === 'act:defense') ms = hum ? between(9000, 18000) : between(1500, 3000);
+  else if (pl === 'act:defense') ms = hum ? between(3000, 6000) : between(1500, 3000);
   else if (pl === 'act:dayvote') ms = hum ? between(4000, 22000) : between(1200, 3000);
   else ms = between(2500, 8000);
   if (!hum && pl.startsWith('act:') && pl !== 'act:dayvote' && pl !== 'act:defense') ms *= 0.4;
@@ -329,8 +330,23 @@ function fire(r, p, key, api) {
   const b = brain(r.botMem, p.id), msg = makeAct(b, p.id, S, P, pl, r.botMem);
   if (!msg) return;
   if (pl === 'tovote') { const l = pick(T.chief); if (api.say(r, p.id, l)) b.said.add(l); }
-  if (pl === 'pass') { const t = speak(b, p.id, S, P); if (t && api.say(r, p.id, t)) { b.said.add(t); b.n++; } }      // son tour de parole : il parle seul, puis passe
-  if (pl === 'act:defense') { const l = lineFor('def', b, p.id, S, P); if (l && api.say(r, p.id, l)) b.said.add(l); }
+  /* Parole à VOIX HAUTE : un robot ne parle (voix de synthèse chez les joueurs) que lorsqu'il a la parole : son tour de débat ou sa défense.
+     Il garde ensuite la parole le temps de dire sa phrase (estimation), pour que personne ne soit coupé ; ses autres messages restent écrits. */
+  let hold = 0;
+  if (pl === 'pass') { const t = speak(b, p.id, S, P); if (t && api.say(r, p.id, t, { voice: true })) { b.said.add(t); b.n++; hold = voiceMs(t); } }
+  if (pl === 'act:defense') { const l = lineFor('def', b, p.id, S, P); if (l && api.say(r, p.id, l, { voice: true })) { b.said.add(l); hold = voiceMs(l); } }
+  if (hold > 0 && humansIn(r).length) {
+    const wait = Math.max(30, Math.round(hold * SPEED()));
+    p.botKeyAt = Date.now() + wait;                                              // le filet de sécurité de kick() ne doit pas relancer pendant qu'il parle
+    api.bc(r);
+    const tm = setTimeout(() => {
+      if (r.closed || !r.players.has(p.id)) return;
+      const done = pl === 'pass' ? (r.speaker === p.id && E.passFloor(r, p.id)) : E.act(r, p.id, msg);
+      if (done) api.bc(r);
+    }, wait);
+    if (tm.unref) tm.unref();
+    return;
+  }
   let ok = false;
   if (msg.t === 'vote') ok = api.vote(r, p.id, msg.target);
   else if (msg.t === 'tovote') ok = r.chief === p.id && E.toVote(r);

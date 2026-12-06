@@ -36,6 +36,9 @@ const POW = {
   ange: 'Solitaire. Il gagne s\'il est éliminé (loups ou vote) dès le premier tour de jeu.'
 };
 const CAMPN = { village: 'Camp du Village', loups: 'Camp des Loups', solo: 'Solitaire' };
+/* Micros : par défaut TOUT LE MONDE est coupé le jour. Seul le joueur à qui le Chef a donné la parole (ou l'accusé qui se défend) est entendu.
+   Mets OPEN_MIC_VOTE = true pour rouvrir les micros de tous pendant le vote du village. */
+const OPEN_MIC_VOTE = false;
 const tipOf = r => `<span class="tip" role="tooltip"><b>${r.icon} ${esc(r.name)}</b><em>${CAMPN[r.camp] || ''}</em>${esc(POW[r.id] || 'Joue comme un simple ' + (r.camp === 'loups' ? 'loup.' : 'villageois.'))}</span>`;
 document.addEventListener('pointerdown', () => { window.FX && FX.init(); window.NARR && NARR.init(); }, { once: true });
 const roleInfo = id => ROLES.find(r => r.id === id) || { id, name: id, icon: '❔', camp: 'village' };
@@ -61,7 +64,7 @@ async function mic() {
   if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
   ac.resume && ac.resume();
   if (stream) return;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); stream.getAudioTracks().forEach(t => t.enabled = false); }   // micro COUPÉ par défaut : applyAudio() ne l'ouvre que pour celui qui a la parole
   catch (e) { toast('Micro refusé ou indisponible (utilise localhost ou HTTPS).'); }
 }
 /* ---------- CONNEXION : battement de coeur + reconnexion automatique (reprise de la place) ---------- */
@@ -134,6 +137,11 @@ function onMsg(m) {
     if (m.resumed) { reconnecting = false; toast('Reconnect\u00e9 \u2713'); } else if (stream) watch(me, stream);
   }
   else if (m.t === 'pong') { /* battement de coeur */ }
+  else if (m.t === 'closed') {                                    // le Chef a mis fin à la partie : tout le monde retourne à l'accueil
+    leaving = true; reconnecting = false; sess = null;
+    try { ws.close(); } catch (e) {}
+    reset(); home(); toast(m.m || 'La partie est terminée.');
+  }
   else if (m.t === 'err') {
     toast(m.m);
     if (m.fatal) { reconnecting = false; sess = null; reset(); home(); }
@@ -217,7 +225,7 @@ function rules() {
   }
   if (g.step === 'talk') return { talk: al && !PV.muted && S.speaker === me, hear: () => true };
   if (g.step === 'defense') return { talk: al && !PV.muted && S.speaker === me, hear: () => true };   // seul l'accusé en cours de défense parle
-  if (g.step === 'dayvote') return { talk: al && !PV.muted, hear: () => true };
+  if (g.step === 'dayvote') return { talk: OPEN_MIC_VOTE && al && !PV.muted, hear: () => true };
   if (['hunter', 'succ', 'bouc', 'servante', 'tiebreak'].includes(g.step)) return { talk: false, hear: () => true };
   return all;
 }
@@ -247,6 +255,7 @@ function subOf(p) {
   if (g) { const rv = g.rev[p.id]; sub = !g.alive[p.id] ? `☠️ ${rv ? roleInfo(rv).icon + ' ' + roleInfo(rv).name : 'Mort'}` : (S.chief === p.id ? '👑 Chef' : (g.idiot[p.id] ? '🤡 sans vote' : (g.muted === p.id ? '🤐 muet' : ''))); if (g.winner && g.alive[p.id] && rv) sub = roleInfo(rv).icon + ' ' + roleInfo(rv).name; }
   else sub = S.chief === p.id ? '👑 Chef du village' : S.host === p.id ? 'Hôte' : '';
   if (g && g.step === 'talk' && g.alive[p.id]) { const t = S.speaker === p.id ? '🎙️ parle' : ((S.spoke || []).includes(p.id) ? '✔ a parlé' : ''); if (t) sub = sub ? sub + ' · ' + t : t; }   // débat tour à tour
+  if (p.off && !p.left && !p.bot) sub = (sub ? sub + ' · ' : '') + '📵 hors ligne';
   return sub;
 }
 function card(p, cls = '', act = '') {
@@ -255,12 +264,18 @@ function card(p, cls = '', act = '') {
   return `<div class="pl ${cls} ${dead ? 'dead' : ''} ${S.chief === p.id ? 'chief' : ''} ${p.id === me ? 'me' : ''} ${S.voted.includes(p.id) && S.phase === 'vote' ? 'voted' : ''} ${g && g.dv.includes(p.id) && g.step === 'dayvote' ? 'voted' : ''}" data-pid="${p.id}" ${act}>
   <div class="av">${esc((p.name[0] || '?').toUpperCase())}</div><b>${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.id === me ? ' (toi)' : ''}</b><i>${p.bot && !sub ? 'Robot' : sub}</i>${S.phase === 'lobby' && S.host === me && p.bot ? `<button class="botx" data-act="rmbot" data-id="${p.id}" title="Retirer ce robot">✕</button>` : ''}</div>`;
 }
-const head = () => `<header><div class="logo"><img src="img/favicon.png" alt="">Loup-Garou</div>
+/* Qui peut terminer la partie ? Le Chef (s'il est humain et présent), sinon l'hôte. */
+const bossId = () => { const c = S.players.find(p => p.id === S.chief); return (c && !c.bot && !c.left) ? c.id : S.host; };
+const head = () => {
+  const off = S.players.filter(p => p.off && !p.left && !p.bot), boss = S.phase !== 'lobby' && bossId() === me;
+  return `<header><div class="logo"><img src="img/favicon.png" alt="">Loup-Garou</div>
   <div class="code" data-act="copy" title="Copier le code">Salle <b>${S.code}</b></div>
   <button class="ghost" data-act="mute">${muted ? '🔇 Micro coupé' : '🎙️ Micro actif'}</button>
   <button class="ghost" data-act="sound">${window.FX && FX.enabled ? '🔊 Son' : '🔈 Son coupé'}</button>
   <button class="ghost" data-act="narr" title="Voix du narrateur (français)">${window.NARR && NARR.enabled ? '📖 Narrateur' : '📕 Narrateur coupé'}</button>
+  ${boss ? `<button class="ghost danger ${off.length ? 'warn' : ''}" data-act="endparty" title="Réservé au Chef : ferme la partie pour tous les joueurs">🚪 Terminer la partie${off.length ? ' · ⚠️ ' + off.length + ' hors ligne' : ''}</button>` : ''}
   <button class="ghost" data-act="leave">Quitter</button></header>`;
+};
 /* Hors salle d'attente, la liste des joueurs devient la scène du feu de camp (camp.js). Dans game(), la liste demandée est captuée puis affichée en haut. */
 let CAPON = false, CAP = null;
 const list = (ps, cls, mk) => CAPON ? (CAP = { ps, cls, mk }, '') : (S.phase === 'lobby' ? `<div class="players">${ps.map(p => card(p, cls, mk(p))).join('')}</div>` : circle(ps, cls, mk));
@@ -287,8 +302,8 @@ function patchDOM(root, html) { const t = document.createElement('template'); t.
 
 function render() {
   if (!S) return home();
-  document.body.classList.toggle('night', S.phase === 'game' && S.g.step === 'night');
-  document.body.classList.toggle('day', S.phase === 'game' && S.g.step !== 'night');
+  document.body.classList.toggle('night', S.phase === 'game' && (S.g.step === 'night' || !!(window.FX && FX.holdNight)));
+  document.body.classList.toggle('day', S.phase === 'game' && S.g.step !== 'night' && !(window.FX && FX.holdNight));
   let h = head();
   const P = S.players;
   if (S.phase === 'lobby') {
@@ -323,6 +338,9 @@ function render() {
     ${isChief ? `<button class="wide ghost" data-act="speak" data-id="">🤫 Couper la parole à tous</button>` : ''}</div>
     <div class="panel"><h3 style="color:#ff4b57">Rôles de la partie</h3><div class="chips">${chips}</div>
     ${S.host === me ? `<button class="wide" data-act="start">🌙 Distribuer les rôles et lancer la nuit</button><button class="wide ghost" data-act="restart">↺ Recommencer (rôles + chef)</button>` : `<p class="hint" style="margin-top:12px">L'hôte lancera la partie.</p>`}</div>`;
+  } else if (window.FX && FX.holdNight && S.g && S.g.step !== 'night' && S.g.step !== 'end') {
+    /* La nuit est finie côté serveur, mais le soleil ne se lève qu'après le dernier rôle : on garde l'écran de nuit jusque-là */
+    h += circle(P, '', () => '') + `<div class="panel nightp"><h2>🌙 La nuit s'achève…</h2><p class="hint">Les derniers rôles se rendorment. Le soleil va se lever.</p></div>`;
   } else h += game();
   patchDOM(app, h);
 }
@@ -497,6 +515,7 @@ app.addEventListener('click', e => {
   else if (a === 'sound') { FX.init(); FX.toggle(); if (FX.enabled) FX.click(); render(); }
   else if (a === 'narr') { NARR.init(); NARR.toggle(); render(); }
   else if (a === 'copy') { navigator.clipboard && navigator.clipboard.writeText(S.code); toast('Code copié : ' + S.code); }
+  else if (a === 'endparty') { if (confirm('Terminer la partie pour TOUS les joueurs ? Tout le monde retournera à l\'accueil.')) tx({ t: 'endparty' }); }
   else if (a === 'leave') { leaving = true; sess = null; try { ws.send('{"t":"leave"}'); } catch (e) {} try { ws.close(); } catch (e) {} reset(); home(); }
   else if (a === 'g') {
     const k = el.dataset.k, T = o => tx({ t: 'act', ...o });
@@ -523,3 +542,9 @@ app.addEventListener('click', e => {
   }
 });
 home();
+
+/* Rafraîchir / fermer la page = quitter la partie tout de suite (plus de place fantôme : le Chef n'attend pas le délai de grâce).
+   beforeunload ne se déclenche pas quand on change d'application sur téléphone : on ne sort donc que sur un vrai rafraîchissement / fermeture. */
+const bye = () => { if (me && !leaving && ws && ws.readyState === 1) { leaving = true; try { ws.send('{"t":"leave"}'); } catch (e) {} } };
+window.addEventListener('beforeunload', bye);
+window.addEventListener('pagehide', e => { if (!e.persisted) bye(); });

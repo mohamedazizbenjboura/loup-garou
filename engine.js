@@ -188,8 +188,9 @@ const waiting = r => alive(r).filter(i => canSpeak(r, i) && !(r.g.spoke || {})[i
 function giveFloor(r, by, who) {
   const g = r.g;
   if (!g || r.phase !== 'game' || g.step !== 'talk' || g.winner) return false;
-  if (by !== r.chief || !g.alive[by] || r.speaker) return false;          // seul le Chef, et seulement quand personne ne parle
-  if (typeof who !== 'string' || !canSpeak(r, who) || (g.spoke || {})[who]) return false;
+  if (by !== r.chief || !g.alive[by]) return false;                        // seul le Chef donne la parole
+  if (typeof who !== 'string' || who === r.speaker || !canSpeak(r, who) || (g.spoke || {})[who]) return false;
+  if (r.speaker) (g.spoke = g.spoke || {})[r.speaker] = true;               // le Chef passe le parleur en cours et choisit directement le suivant
   r.speaker = who; return true;
 }
 function passFloor(r, by) {
@@ -436,7 +437,7 @@ function pub(r) {
   const g = r.g;
   return {
     code: r.code, size: r.size, need: need(r), phase: r.phase, host: r.host, chief: r.chief, speaker: r.speaker, spoke: g ? Object.keys(g.spoke || {}) : [],
-    players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left, bot: !!p.bot })),
+    players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left, bot: !!p.bot, off: !!p.off })),
     chat: (r.chat || []).slice(-40),
     roles: r.roles, voted: Object.keys(r.votes), cands: r.cands, tally: r.tally, round: r.round,
     g: g && { night: g.night, step: g.step, alive: g.alive, rev: g.rev, log: g.log, winner: g.winner, idiot: g.idiot, dv: Object.keys(g.vv), noVote: g.noVote, tied: g.tied, second: g.second, rv: g.rv || null, vround: g.vround || 0, muted: g.muted || null, cue: (g.step === 'night' && g.sub === 'loups') ? 'loups' : null, awake: (g.step === 'night' && g.sub) ? (AWAKE_FOLD[g.sub] || g.sub) : null, def: g.def ? { cur: g.def.cur, queue: g.def.queue, tied: g.def.tied, fresh: g.def.fresh, locked: g.def.locked } : null }
