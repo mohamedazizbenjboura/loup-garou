@@ -209,7 +209,7 @@ const SINGLE = { p1: 'p3', p2: 'p3', p4: 'p3', p5: 'p3', p3: 'p2', p6: 'p2', p7:
 function vote(r, map) { for (const id of [...E.voters(r)]) { if (r.g.step !== 'dayvote') break; E.act(r, id, { target: map[id] }); } }
 t('lancement du vote : « l\'heure du vote a sonné »', () => {
   const r = V7(); nightTo(r, null); const b = snap(r); E.toVote(r);
-  ok(/L'heure du vote a sonné.*Chef compte double/.test(txt(N.script(b, snap(r), ROLES)).join(' | ')));
+  ok(/L'heure du vote a sonné\./.test(txt(N.script(b, snap(r), ROLES)).join(' | ')) && !/double/.test(txt(N.script(b, snap(r), ROLES)).join(' | ')));
 });
 t('un seul accusé : « tu es le plus accusé… Défends-toi ! », puis REVOTE', () => {
   const r = V7(); nightTo(r, null); E.toVote(r); const b = snap(r); vote(r, SINGLE);
@@ -257,7 +257,7 @@ t('avant la partie : accueil, élection du Chef, égalité, Chef élu', () => {
   ok(/élire votre Chef/.test(txt(N.script(roles, vote, ROLES))[0]));
   ok(/Égalité/.test(txt(N.script(vote, { ...vote, round: 1 }, ROLES))[0]));
   const play = { phase: 'play', players: [{ id: 'a', name: 'Aziz' }], roles: {}, chief: 'a' };
-  ok(/Aziz est élu Chef du village\. Sa voix comptera double/.test(txt(N.script(vote, play, ROLES))[0]));
+  ok(/Aziz est élu Chef du village\. Que la partie commence/.test(txt(N.script(vote, play, ROLES))[0]));
   eq(N.script(play, play, ROLES).length, 0);
   ok(/nouvelle partie/i.test(txt(N.script({ phase: 'game', g: { step: 'end' } }, roles, ROLES))[0]));
 });

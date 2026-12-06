@@ -88,7 +88,7 @@
     if (prev && p >= 0 && prev !== cur) out.push(L(SLEEP[prev](ctx), { pause: 700, maxAge: 20000, kind: 'sleep' }));
     for (let k = p + 1; k < c; k++) {
       const s = STEPS[k];
-      if (called(s, ctx)) out.push(L(WAKE[s](ctx), { pause: 2200, maxAge: 20000, kind: 'ghost' }), L(SLEEP[s](ctx), { pause: 700, maxAge: 20000, kind: 'sleep' }));
+      if (called(s, ctx)) out.push(L(WAKE[s](ctx), { pause: ctx.night === 1 ? 2200 : 700, maxAge: 20000, kind: 'ghost' }), L(SLEEP[s](ctx), { pause: ctx.night === 1 ? 700 : 300, maxAge: 20000, kind: 'sleep' }));   // nuits 2+ : réveils « fantômes » plus courts, la voix ne prend pas de retard
     }
     if (cur && idx(cur) >= 0) out.push(L(WAKE[cur](ctx), { pause: 300, maxAge: 20000, kind: 'wake' }));
     return out;
@@ -165,7 +165,7 @@
       if (ph === 'roles' && pph !== 'roles') say(pph && pph !== 'lobby' ? 'Une nouvelle partie commence ! Choisissez les rôles qui peupleront ce village.' : 'Bienvenue à Thiercelieux, un village paisible… en apparence. Choisissez ensemble les rôles de cette partie.', { kind: 'intro', ...KEEP });
       else if (ph === 'vote' && pph !== 'vote') say('Les rôles sont fixés. Il est temps d\'élire votre Chef : discutez, puis votez.', { kind: 'intro', ...KEEP });
       else if (ph === 'vote' && pph === 'vote' && (S.round || 0) > ((prev && prev.round) || 0)) say('Égalité ! Revotez, mais cette fois uniquement entre les ex æquo.', { kind: 'intro', ...KEEP });
-      else if (ph === 'play' && pph !== 'play') say(`${nm(S, S.chief)} est élu Chef du village. Sa voix comptera double. Que la partie commence !`, { kind: 'intro', ...KEEP });
+      else if (ph === 'play' && pph !== 'play') say(`${nm(S, S.chief)} est élu Chef du village. Que la partie commence !`, { kind: 'intro', ...KEEP });
       return out;
     }
 
@@ -176,7 +176,11 @@
     const ctxOf = x => ({ night: x.night, roles: S.roles || {}, dead: deadCounts(x) });
 
     // (a) fin de la nuit : les derniers rôles se rendorment
-    if (leaving) { out.push(...plan(pg.awake, null, ctxOf(pg))); if (out.length) out[out.length - 1].pause = 1800; }   // silence avant le lever du soleil : le dernier rôle finit, PUIS le jour se lève
+    //  - mode rythmé (serveur) : le dernier rôle vient d'agir, la nuit reste ouverte (dawnWait) le temps que le Narrateur finisse : il rend les derniers rôles au sommeil MAINTENANT, le jour se lèvera après un vrai silence
+    //  - mode classique : la nuit et le jour arrivent dans le même état (plan sur l'état précédent)
+    const dawnWaitNow = g.step === 'night' && !!g.dawnWait && !(pg && pg.dawnWait), dawnWasWaiting = !!(pg && pg.dawnWait);
+    if (dawnWaitNow) { out.push(...plan(pg ? pg.awake : null, null, ctxOf(g))); if (out.length) out[out.length - 1].pause = 600; }
+    if (leaving && !dawnWasWaiting) { out.push(...plan(pg.awake, null, ctxOf(pg))); if (out.length) out[out.length - 1].pause = 1800; }   // silence avant le lever du soleil : le dernier rôle finit, PUIS le jour se lève
 
     // (b) les morts — précédées des lignes du journal qui les expliquent (règles `pre`), suivies des autres (silence, Corbeau, ours…)
     const rules = newLines(pg ? pg.log : [], g.log || []).map(ruleMatch).filter(Boolean);
@@ -223,7 +227,7 @@
       if (g.rv) say(`Vote verrouillé : seuls ${list(g.rv.map(name))} peuvent être désignés.`, { kind: 'vote', ...KEEP });
       else if (g.vround > 0) say('Revote ! Cette fois, n\'importe quel joueur peut être désigné.', { kind: 'vote', ...KEEP });
       else if (g.second) say('Second vote, exigé par le Juge Bègue ! Désignez un nouveau coupable.', { kind: 'vote', ...KEEP });
-      else say('L\'heure du vote a sonné. Qui doit être éliminé ? La voix du Chef compte double.', { kind: 'vote', ...KEEP });
+      else say('L\'heure du vote a sonné. Qui doit être éliminé ?', { kind: 'vote', ...KEEP });
     }
 
     // (g) fin de partie
@@ -291,7 +295,7 @@
     try {
       const u = new SpeechSynthesisUtterance(text), v = ensureVoice();
       u.lang = 'fr-FR'; if (v) { u.voice = v; u.lang = v.lang || 'fr-FR'; }
-      u.rate = 0.94; u.pitch = 0.82; u.volume = 1; u.onend = end; u.onerror = end;
+      u.rate = 1.0; u.pitch = 0.82; u.volume = 1; u.onend = end; u.onerror = end;
       synth().speak(u);
     } catch (e) { end(); }
   }
@@ -327,12 +331,15 @@
     if (!B.enabled) return;
     const items = N.script(prev, S, roles); if (!items.length) return;
     const now = Date.now();
+    // Nouvelle nuit : on jette ce qui reste de la journée (débat, vote, défense) pour que la voix ne soit pas en retard sur les rôles de la nuit
+    if (items.some(it => it.kind === 'night')) { const keep = B.q.filter(x => !x.maxAge || !['log', 'step', 'vote', 'defense', 'ghost', 'sleep', 'wake'].includes(x.kind)); B.dropped += B.q.length - keep.length; B.q.length = 0; B.q.push(...keep); }
     items.forEach(it => { it.t = now; B.q.push(it); B.said.push(it.text); });
     if (B.said.length > 600) B.said.splice(0, 200);
     while (B.q.length > 14) { const k = B.q.findIndex(x => x.maxAge); if (k < 0) break; B.q.splice(k, 1); B.dropped++; }
     pump();
   };
   N.idle = () => !B.enabled || (!B.busy && B.q.length === 0);       // le Narrateur a fini de parler (ou il est coupé)
+  N.busy = () => B.enabled && (B.busy || B.q.length > 0);           // il parle, ou il a encore des phrases à dire : le serveur en est averti (rythme de la nuit)
   N.stats = () => ({ enabled: B.enabled, said: B.said.length, spoken: B.spoken, dropped: B.dropped, queue: B.q.length, tts: BROWSER ? N.canSpeak() : false, voice: B.voice ? B.voice.name : null, last: B.last });
 
   if (typeof module === 'object' && module.exports) module.exports = N;

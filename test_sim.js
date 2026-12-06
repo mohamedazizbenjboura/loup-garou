@@ -1,5 +1,6 @@
 ﻿// Simulation headless : 7 bots jouent une partie complète pour tester le moteur
 const WebSocket = require('ws');
+process.env.PACE_SCALE = process.env.PACE_SCALE || '0.05';   // simulation accélée : pauses de narration réduites
 const server = require('./server.js');
 server.listen(3999, () => run());
 const N = 7, bots = [];

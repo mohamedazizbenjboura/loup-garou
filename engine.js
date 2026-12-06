@@ -66,7 +66,7 @@ function startGame(r) {
   startNight(r);
 }
 function startNight(r) {
-  const g = r.g; g.night++; g.idx = -1; g.sub = null; g.step = 'night'; g.acted = {};
+  const g = r.g; g.night++; g.idx = -1; g.sub = null; g.step = 'night'; g.acted = {}; g.dawnWait = false;
   Object.assign(g, { rv: null, vround: 0, defended: {}, muted: null, def: null, wv: {}, vv: {}, protect: null, target: null, conv: null, healed: false, poisoned: null, lbTarget: null, mark: null, spy: {}, caught: null, comUse: null, second: false });
   for (const id in g.notes) delete g.notes[id].caught;
   g.log = [...g.log.slice(-8), `🌙 Nuit ${g.night} : le village s'endort…`]; r.speaker = null;
@@ -75,7 +75,14 @@ function startNight(r) {
 function advance(r) {
   const g = r.g; g.acted = {};
   while (++g.idx < NIGHT.length) { const s = NIGHT[g.idx]; if (actors(r, s).length) { g.sub = s; return; } }
-  g.sub = null; resolveNight(r);
+  g.sub = null;
+  if (r.pace) { g.dawnWait = true; return; }   // mode "rythmé" (serveur) : le dernier rôle s'est rendormi, le serveur laisse le Narrateur finir PUIS appelle dawn() -> pause visible avant le lever du soleil
+  resolveNight(r);
+}
+/* Lever du jour demandé par le serveur une fois la narration terminée (mode rythmé). */
+function dawn(r) {
+  const g = r.g; if (!g || !g.dawnWait || g.winner) return false;
+  g.dawnWait = false; resolveNight(r); return true;
 }
 
 function actors(r, s) {
@@ -139,9 +146,10 @@ function winner(r) {
   if (al.length === 1 && lb.length) return 'loup-blanc';
   if (!wt.length) return fl.length ? null : 'village';
   if (wt.length === al.length) return lb.length ? null : 'loups';
+  if (!lb.length && wt.length >= al.length - wt.length) return 'loups';   // parité : il reste autant de loups que de non-loups. 1 loup + 1 survivant, QUEL QUE SOIT SON RÔLE (villageois, Ancien, Chasseur, Chef…) -> les loups gagnent
   return null;
 }
-function endGame(r, w) { const g = r.g; g.winner = w; g.step = 'end'; g.sub = null; g.rev = { ...g.roles }; r.speaker = null; }
+function endGame(r, w) { const g = r.g; g.winner = w; g.step = 'end'; g.sub = null; g.dawnWait = false; g.rev = { ...g.roles }; r.speaker = null; }
 
 // Après des morts : tirs du chasseur, victoire, successeur du chef, Bouc… puis la suite
 function settle(r, cont) {
@@ -190,7 +198,7 @@ function giveFloor(r, by, who) {
   if (!g || r.phase !== 'game' || g.step !== 'talk' || g.winner) return false;
   if (by !== r.chief || !g.alive[by]) return false;                        // seul le Chef donne la parole
   if (typeof who !== 'string' || who === r.speaker || !canSpeak(r, who) || (g.spoke || {})[who]) return false;
-  if (r.speaker) (g.spoke = g.spoke || {})[r.speaker] = true;               // le Chef passe le parleur en cours et choisit directement le suivant
+  if (r.speaker) return false;                                             // un seul parle à la fois : le Chef doit d'abord cliquer « Passe » (ou le parleur passe lui-même), PUIS choisir le suivant
   r.speaker = who; return true;
 }
 function passFloor(r, by) {
@@ -242,11 +250,11 @@ function resolveNight(r) {
        * tous les ex-æquo se sont déjà défendus -> départage : Bouc Émissaire, puis Chef, sinon personne
    - Réduit au silence par le Loup Noir : ne peut ni parler ni se défendre ; s'il est parmi les plus votés,
      il est éliminé directement (ni défense, ni revote).                                                   */
-const CFG = { lockVote: false };
+const CFG = { lockVote: false, chiefVote: 1, ancienVote: 1 };   // poids d'une voix au vote du village : le Chef compte 1, l'Ancien compte 1 (mettre 2 pour doubler l'une ou l'autre)
 function endVote(g) { g.allowed = null; g.rv = null; g.vround = 0; g.defended = {}; g.tied = []; g.def = null; }
 function resolveVote(r) {
   const g = r.g, cnt = {};
-  Object.entries(g.vv).forEach(([v, t]) => { if (g.alive[t]) cnt[t] = (cnt[t] || 0) + (v === r.chief ? 2 : 1); });
+  Object.entries(g.vv).forEach(([v, t]) => { if (g.alive[t]) cnt[t] = (cnt[t] || 0) + (v === r.chief ? CFG.chiefVote : (g.roles[v] === 'ancien' && powerOn(r, v) ? CFG.ancienVote : 1)); });   // le Chef compte 1 voix, l'Ancien compte 1 voix (réglable dans CFG)
   const first = !g.vround;
   if (first && g.mark && g.alive[g.mark]) cnt[g.mark] = (cnt[g.mark] || 0) + 2;
   g.mark = null; g.vround = (g.vround || 0) + 1;
@@ -440,7 +448,7 @@ function pub(r) {
     players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left, bot: !!p.bot, off: !!p.off })),
     chat: (r.chat || []).slice(-40),
     roles: r.roles, voted: Object.keys(r.votes), cands: r.cands, tally: r.tally, round: r.round,
-    g: g && { night: g.night, step: g.step, alive: g.alive, rev: g.rev, log: g.log, winner: g.winner, idiot: g.idiot, dv: Object.keys(g.vv), noVote: g.noVote, tied: g.tied, second: g.second, rv: g.rv || null, vround: g.vround || 0, muted: g.muted || null, cue: (g.step === 'night' && g.sub === 'loups') ? 'loups' : null, awake: (g.step === 'night' && g.sub) ? (AWAKE_FOLD[g.sub] || g.sub) : null, def: g.def ? { cur: g.def.cur, queue: g.def.queue, tied: g.def.tied, fresh: g.def.fresh, locked: g.def.locked } : null }
+    g: g && { night: g.night, step: g.step, alive: g.alive, rev: g.rev, log: g.log, winner: g.winner, idiot: g.idiot, dv: Object.keys(g.vv), noVote: g.noVote, tied: g.tied, second: g.second, rv: g.rv || null, vround: g.vround || 0, muted: g.muted || null, cue: (g.step === 'night' && g.sub === 'loups') ? 'loups' : null, awake: (g.step === 'night' && g.sub) ? (AWAKE_FOLD[g.sub] || g.sub) : null, dawnWait: !!(g.step === 'night' && g.dawnWait), def: g.def ? { cur: g.def.cur, queue: g.def.queue, tied: g.def.tied, fresh: g.def.fresh, locked: g.def.locked } : null }
   };
 }
 function priv(r, id) {
@@ -478,4 +486,4 @@ function priv(r, id) {
   return p;
 }
 
-module.exports = { CFG, ROLES, RN, CAMP, WOLFR, NIGHT, startGame, toVote, giveFloor, passFloor, waiting, act, check, playerLeft, pub, priv, validateLock, total, need, alive, isWolf, powerOn, actors, winner, voters };
+module.exports = { CFG, ROLES, RN, CAMP, WOLFR, NIGHT, startGame, toVote, giveFloor, passFloor, waiting, act, check, dawn, playerLeft, pub, priv, validateLock, total, need, alive, isWolf, powerOn, actors, winner, voters };

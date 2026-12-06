@@ -324,6 +324,9 @@ function trySay(r, p, api) {
 }
 function fire(r, p, key, api) {
   p.botTimer = null; if (r.closed || !r.players.has(p.id)) return;
+  if (api.calm && !api.calm(r)) {                                                // la narration / la cinématique des joueurs n'est pas finie : le robot attend (jamais d'action par-dessus la voix du Narrateur)
+    p.botTimer = setTimeout(() => fire(r, p, key, api), 300); if (p.botTimer.unref) p.botTimer.unref(); return;
+  }
   const S = E.pub(r), P = E.priv(r, p.id), pl = plan(S, P, p.id);
   if (!pl || pl + '|' + actKey(S, P, p.id) !== key) return kick(r, api);       // l'état a changé entre-temps
   p.botFired = key;

@@ -139,7 +139,7 @@ t('validateLock : total, au moins un loup, au moins un non-loup, Voleur = +2 car
 
 section('Nuit & loups');
 t('les loups dévorent la victime désignée', () => {
-  const r = mk(['loup', 'loup', 'villageois', 'villageois', 'villageois']);
+  const r = mk(['loup', 'loup', 'villageois', 'villageois', 'villageois', 'villageois']);
   night(r, wolvesKill('p3')); ok(dead(r, 'p3')); eq(r.g.step, 'talk'); eq(r.g.rev.p3, 'villageois'); eq(E.winner(r), null);
 });
 t('les loups ne peuvent pas viser un loup ; « personne » est permis', () => {
@@ -405,7 +405,7 @@ t('Loup Noir : un muet révélé n\'est pas interrogé : la défense l\'ignore',
   ok(r.g.step === 'defense' && r.g.def.cur !== 'p3', 'p3 n\'est jamais défenseur');
 });
 t('Infect Père des Loups : infecte (garde son pouvoir) une seule fois', () => {
-  const r = mk(['infect', 'loup', 'villageois', 'voyante', 'villageois', 'villageois']);
+  const r = mk(['infect', 'loup', 'villageois', 'voyante', 'villageois', 'villageois', 'villageois']);
   night(r, { ...wolvesKill('p4'), convert: () => [{ do: 'convert' }] });
   ok(!dead(r, 'p4')); ok(E.isWolf(r, 'p4')); eq(r.g.roles.p4, 'voyante'); ok(E.priv(r, 'p4').wolves.includes('p1'));
   voteNobody(r); eq(E.actors(r, 'voyante').join(), 'p4', 'garde son pouvoir');
@@ -429,7 +429,30 @@ t('Loup Blanc : tue un loup les nuits paires, gagne seul', () => {
 });
 t('victoire des loups : tous les non-loups morts', () => {
   const r = mk(['loup', 'villageois', 'villageois']);
-  night(r, wolvesKill('p2')); voteNobody(r); eq(r.g.winner, null); night(r, wolvesKill('p3')); eq(r.g.winner, 'loups');
+  const r2 = mk(['loup', 'villageois', 'villageois', 'villageois']);
+  night(r2, wolvesKill('p2')); eq(r2.g.winner, null);             // 1 loup contre 2 villageois : la partie continue
+  voteNobody(r2); night(r2, wolvesKill('p3')); eq(r2.g.winner, 'loups');   // 1 loup contre 1 villageois : les loups gagnent
+  night(r, wolvesKill('p2')); eq(r.g.winner, 'loups');
+});
+t('parité : 1 loup + 1 survivant (n\'importe quel rôle) = victoire des loups', () => {
+  for (const ro of ['villageois', 'voyante', 'chasseur', 'idiot']) {
+    const r = mk(['loup', ro, 'villageois']); night(r, wolvesKill('p3'));
+    eq(E.alive(r).length, 2, ro); eq(r.g.winner, 'loups', ro);
+  }
+});
+t('parité : 1 loup + 1 survivant (n\'importe quel rôle, y compris l\'Ancien) = victoire des loups', () => {
+  for (const ro of ['villageois', 'voyante', 'chasseur', 'idiot', 'ancien', 'sorciere', 'salvateur', 'montreur']) {
+    const r = mk(['loup', ro, 'villageois']); night(r, wolvesKill('p3'));
+    eq(E.alive(r).length, 2, ro); eq(r.g.winner, 'loups', ro);
+  }
+});
+t('1 loup contre l\'Ancien (même avec sa 2e vie intacte) : les loups gagnent tout de suite', () => {
+  const r = mk(['loup', 'ancien', 'villageois']);
+  night(r, wolvesKill('p3')); eq(E.alive(r).length, 2); eq(r.g.ancienUsed, false); eq(r.g.winner, 'loups', 'plus aucune exception pour l\'Ancien');
+});
+t('1 loup + 1 survivant d\'un vote du jour : les loups gagnent aussi', () => {
+  const r = mk(['loup', 'villageois', 'villageois', 'chasseur']);
+  night(r, wolvesKill('p4')); ok(E.act(r, 'p4', { target: 'p3' }), 'le chasseur emporte p3'); eq(E.alive(r).length, 2); eq(r.g.winner, 'loups');
 });
 t('victoire du village : tous les loups morts', () => {
   const r = mk(['loup', 'villageois', 'villageois']); night(r); voteAll(r, 'p1'); eq(r.g.winner, 'village');
@@ -439,15 +462,33 @@ t('match nul : le Chasseur emporte le dernier loup', () => {
 });
 
 section('Chef du village');
-t('le vote du Chef compte double', () => {
+t('le vote du Chef compte 1 voix, comme les autres (réglable : CFG.chiefVote)', () => {
   const r = mk(['villageois', 'loup', 'villageois', 'villageois', 'villageois'], { chief: 'p1' });
-  // p3 : 2 (Chef) + 1 = 3 voix ; p4 : 2 voix ; p2 : 1 voix. Sans le double vote ce serait p3 = p4 = 2 (égalité).
-  night(r); voteMap(r, { p1: 'p3', p2: 'p4', p3: 'p4', p4: 'p3', p5: 'p2' });
-  ok(dead(r, 'p3')); eq(alive(r).length, 4);
+  // p3 : 1 (Chef) + 1 = 2 voix ; p4 : 2 voix -> égalité (le Chef n'a PAS de voix double)
+  night(r); voteMap(r, { p1: 'p3', p2: 'p4', p3: 'p4', p4: 'p3', p5: 'p2' }, { stopAtDefense: true });
+  eq(r.g.step, 'defense'); eq(r.g.def.fresh.slice().sort().join(), 'p3,p4', 'p3 et p4 sont à égalité (2 voix chacun)');
+  const r2 = mk(['villageois', 'loup', 'villageois', 'villageois', 'villageois'], { chief: 'p1' });
+  E.CFG.chiefVote = 2; try { night(r2); voteMap(r2, { p1: 'p3', p2: 'p4', p3: 'p4', p4: 'p3', p5: 'p2' }); } finally { E.CFG.chiefVote = 1; }
+  ok(dead(r2, 'p3'), 'avec chiefVote=2 le Chef fait pencher la balance');
+});
+t('la voix de l\'Ancien compte 1 voix (réglable : CFG.ancienVote)', () => {
+  const mkA = () => mk(['ancien', 'loup', 'villageois', 'villageois', 'villageois']);
+  const map = { p1: 'p3', p2: 'p4', p3: 'p4', p4: 'p3', p5: 'p2' };   // p3 : Ancien + p4 = 2 ; p4 : p2 + p3 = 2 ; p2 : 1
+  const r = mkA(); night(r); voteMap(r, map, { stopAtDefense: true });
+  eq(r.g.step, 'defense'); eq(r.g.def.fresh.slice().sort().join(), 'p3,p4', 'Ancien = 1 voix : égalité 3 – 4');
+  const r2 = mkA(); E.CFG.ancienVote = 2; try { night(r2); voteMap(r2, map, { stopAtDefense: true }); } finally { E.CFG.ancienVote = 1; }
+  eq(r2.g.def.fresh.join(), 'p3', 'avec ancienVote=2 : p3 a 3 voix, p4 seulement 2');
+});
+t('l\'Ancien éliminé PAR LE VOTE : les villageois perdent leurs pouvoirs (pas s\'il meurt autrement)', () => {
+  const r = mk(['ancien', 'loup', 'voyante', 'villageois', 'villageois', 'sorciere']); night(r); voteAll(r, 'p1');
+  ok(dead(r, 'p1')); ok(r.g.powersLost, 'pouvoirs perdus'); eq(E.actors(r, 'voyante').length, 0, 'la Voyante n\'a plus de pouvoir'); eq(E.actors(r, 'sorciere').length, 0, 'la Sorcière non plus');
+  const r2 = mk(['ancien', 'loup', 'voyante', 'villageois', 'villageois', 'sorciere']); night(r2, wolvesKill('p1'));
+  ok(!dead(r2, 'p1'), 'survit à la 1re attaque des loups'); ok(!r2.g.powersLost); voteNobody(r2); night(r2, wolvesKill('p1'));
+  ok(dead(r2, 'p1'), 'meurt à la 2e attaque'); ok(!r2.g.powersLost, 'mort par les loups : le village garde ses pouvoirs');
 });
 t('égalité : le Chef tranche', () => {
   const r = mk(['villageois', 'loup', 'villageois', 'villageois', 'villageois'], { chief: 'p1' });
-  night(r); voteMap(r, { p1: 'p2', p2: 'p3', p3: 'p4', p4: 'p5', p5: 'p4' });
+  night(r); voteMap(r, { p1: 'p2', p2: 'p4', p3: 'p2', p4: 'p5', p5: 'p4' });   // p2 : 2 voix, p4 : 2 voix, p5 : 1 -> égalité persistante
   eq(r.g.step, 'tiebreak'); eq(r.g.tied.sort().join(), 'p2,p4'); eq(E.act(r, 'p3', { target: 'p2' }), false, 'seul le Chef');
   eq(E.act(r, 'p1', { target: 'p5' }), false, 'doit choisir parmi les ex-æquo'); ok(E.act(r, 'p1', { target: 'p4' })); ok(dead(r, 'p4'));
 });
@@ -516,7 +557,7 @@ t('égalité persistante : le Bouc Émissaire paie pour tous', () => {
 });
 t('égalité persistante : le Chef tranche entre les ex-æquo', () => {
   const r = V7({ chief: 'p1' }); night(r);
-  const m = { p1: 'p2', p4: 'p2', p2: 'p3', p5: 'p3', p6: 'p3', p3: 'p7', p7: 'p4' };       // p2 = 2+1 = 3 ; p3 = 3
+  const m = { p1: 'p2', p4: 'p2', p5: 'p2', p2: 'p3', p6: 'p3', p7: 'p3', p3: 'p4' };       // p2 = 3 voix (dont le Chef : 1) ; p3 = 3 voix
   voteMap(r, m, { stopAtDefense: true }); eq(r.g.step, 'defense'); endDefenses(r);
   for (const id of [...E.voters(r)]) ok(E.act(r, id, { target: m[id] }));
   eq(r.g.step, 'tiebreak'); eq([...r.g.tied].sort().join(), 'p2,p3'); ok(E.act(r, 'p1', { target: 'p2' })); ok(dead(r, 'p2'));

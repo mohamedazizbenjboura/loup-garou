@@ -35,11 +35,44 @@ const clean = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 16);
 /* ================= ÉTAT ENVOYÉ ================= */
 function bc(r) {
   const s = E.pub(r);
+  r.lastBc = Date.now();
   for (const p of r.players.values()) if (p.ws) send(p.ws, { t: 'state', s, p: E.priv(r, p.id) });
+  if (r.g && r.g.dawnWait) armDawn(r);                        // le dernier rôle vient d'agir : le soleil attend la fin de la narration
   BOTS.kick(r, API);                                          // les robots réagissent au nouvel état (avec un délai « humain »)
 }
 const humansLeft = r => [...r.players.values()].some(x => !x.bot && !x.left);
-function closeRoom(r) { BOTS.closeRoom(r); rooms.delete(r.code); }
+function closeRoom(r) { clearTimeout(r.dawnTimer); r.dawnTimer = null; BOTS.closeRoom(r); rooms.delete(r.code); }
+
+/* ================= RYTHME DE LA NUIT =================
+   Chaque navigateur signale { t:'narr', busy } : vrai tant que son Narrateur parle (ou qu'une cinématique est à l'écran).
+   Le serveur n'enchaîne alors ni l'action d'un robot ni le lever du soleil : la narration n'a plus jamais de retard sur le jeu,
+   la 2e nuit (après un mort au vote) se déroule comme la 1re, et il y a toujours un vrai silence entre le dernier rôle et le soleil.
+   PACE_SCALE=1 par défaut ; 0.05 pour les tests accélérés ; 0 désactive tout (comportement d'origine). */
+const PACE = () => { const v = parseFloat(process.env.PACE_SCALE); return v >= 0 ? v : 1; };
+const QUIET_BOT = 700, QUIET_DAWN = 1800, DAWN_MIN = 1500, STUCK_MS = 40000;
+/* Vrai si aucun humain connecté n'est en train d'écouter la narration depuis au moins `quiet` ms. */
+function calm(r, quiet) {
+  const k = PACE(); if (!k) return true;
+  const now = Date.now();
+  for (const p of r.players.values()) {
+    const n = p.narr; if (p.bot || p.left || p.off || !p.ws || !n) continue;     // pas de client rythmé : on ne l'attend pas
+    if (n.busy) { if (now - n.since < STUCK_MS) return false; continue; }      // bloqué depuis trop longtemps : on ne l'attend plus
+    if (now - n.idleSince < quiet * k) return false;
+  }
+  return now - (r.lastBc || 0) >= 350 * k;                                    // laisse au navigateur le temps de signaler qu'il se remet à parler après ce nouvel état
+}
+function armDawn(r) {
+  if (r.dawnTimer || r.closed) return;
+  const t0 = Date.now();
+  const tick = () => {
+    r.dawnTimer = null;
+    if (r.closed || !r.g || !r.g.dawnWait) return;
+    const k = PACE(), now = Date.now();
+    if ((now - r.lastBc >= DAWN_MIN * k && calm(r, QUIET_DAWN)) || now - t0 > 60000) { if (E.dawn(r)) bc(r); return; }
+    r.dawnTimer = setTimeout(tick, 120); if (r.dawnTimer.unref) r.dawnTimer.unref();
+  };
+  r.dawnTimer = setTimeout(tick, 120); if (r.dawnTimer.unref) r.dawnTimer.unref();
+}
 
 /* Vote du Chef : même fonction pour les humains et les robots */
 function castVote(r, id, target) {
@@ -72,7 +105,7 @@ function sayMsg(r, id, text, opts) {
 function setSpeaker(r, who) {                                  // un Chef-robot donne la parole (mêmes règles que pour un humain)
   if (E.giveFloor(r, r.chief, who)) bc(r);
 }
-const API = { bc, vote: castVote, say: sayMsg, speaker: setSpeaker };
+const API = { bc, vote: castVote, say: sayMsg, speaker: setSpeaker, calm: r => calm(r, QUIET_BOT) };
 
 /* Qui peut mettre fin à la partie pour tout le monde ? Le Chef (s'il est humain et présent) ; sinon l'hôte. */
 function bossOf(r) {
@@ -111,7 +144,7 @@ wss.on('connection', ws => {
     }
     if (m.t === 'create' && !room) {
       const size = Math.min(18, Math.max(4, parseInt(m.size) || 8));
-      room = { code: newCode(), size, host: id, phase: 'lobby', players: new Map(), roles: {}, votes: {}, cands: [], chief: null, speaker: null, round: 0, tally: null, g: null, chat: [], chatN: 0 };
+      room = { code: newCode(), size, host: id, phase: 'lobby', players: new Map(), roles: {}, votes: {}, cands: [], chief: null, speaker: null, round: 0, tally: null, g: null, chat: [], chatN: 0, pace: PACE() > 0 };
       rooms.set(room.code, room);
       const tok = uid() + uid();
       room.players.set(id, { id, name: clean(m.name) || 'Villageois', ws, tok });
@@ -130,6 +163,12 @@ wss.on('connection', ws => {
     if (!room) return;
     const r = room;
     if (m.t === 'sig') { const to = r.players.get(m.to); if (to) send(to.ws, { t: 'sig', from: id, data: m.data }); }
+    else if (m.t === 'narr') {                                                                            // le navigateur signale si son Narrateur / sa cinématique est en cours
+      const p = r.players.get(id), now = Date.now(), busy = !!m.busy; if (!p) return;
+      const o = p.narr || { busy: false, since: now, idleSince: now };
+      if (busy && !o.busy) { o.since = now; } if (!busy && o.busy) { o.idleSince = now; }
+      o.busy = busy; p.narr = o;
+    }
     else if (m.t === 'addbot' && id === r.host) { if (BOTS.addBot(r)) bc(r); }                       // « + robot » sous un emplacement libre
     else if (m.t === 'fillbots' && id === r.host) { let n = 0; while (BOTS.addBot(r)) n++; if (n) bc(r); }   // remplit tous les emplacements libres
     else if (m.t === 'rmbot' && id === r.host) { if (BOTS.removeBot(r, String(m.id || ''))) bc(r); }
@@ -158,7 +197,7 @@ wss.on('connection', ws => {
     } else if (m.t === 'act') { E.act(r, id, m); bc(r); }
     else if (m.t === 'restart' && id === r.host && r.phase !== 'lobby') {
       for (const [pid, p] of r.players) if (p.left) r.players.delete(pid);
-      r.size = r.players.size; r.phase = 'roles'; r.roles = {}; r.votes = {}; r.chief = null; r.speaker = null; r.tally = null; r.g = null;
+      r.size = r.players.size; r.phase = 'roles'; r.roles = {}; r.votes = {}; r.chief = null; r.speaker = null; r.tally = null; r.g = null; clearTimeout(r.dawnTimer); r.dawnTimer = null;
       r.chat = []; r.chatN = 0; r.botMem = {};
       for (const p of r.players.values()) if (p.bot) { clearTimeout(p.botTimer); clearTimeout(p.sayTimer); p.botKey = null; p.botFired = null; }
       bc(r);

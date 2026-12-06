@@ -51,7 +51,7 @@ Every role's power is shown in-game on your role card and in the tooltip on the 
 
 ## The village vote: defense & revote rules
 
-1. **First vote** – everybody votes; the Chief's vote counts double; the Corbeau's mark adds +2 votes against his target.
+1. **First vote** – everybody votes; every vote counts 1 (Chief 1, Ancien 1 – tunable with `CFG.chiefVote` / `CFG.ancienVote` in `engine.js`); the Corbeau's mark adds +2 votes against his target. If the Ancien is eliminated by the vote, the village loses its powers.
 2. **One player has the most votes** → he **defends himself**, then there is a **revote where anyone can be voted for**.
 3. **Two or more players tie for the most votes** → **each of them defends** (one at a time, only the current defender may talk), then there is a **revote where anyone can be voted for**.
 4. **A player who has already defended that day never defends again:**

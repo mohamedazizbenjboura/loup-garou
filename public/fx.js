@@ -165,7 +165,11 @@
   FX.sting = function () { if (!ok()) return; count('sting'); const t = ctx.currentTime; tone('sawtooth', 233, t, 1.4, 0.18, { f1: 311, glide: 0.9, lp: 1200, bus: sfxBus }); tone('sawtooth', 220, t, 1.4, 0.18, { f1: 330, glide: 0.9, lp: 1200, bus: sfxBus }); heart(t + 1.1, 0.9); };
 
   /* ---------- Cinématiques (transitions plein écran, non bloquantes) ---------- */
-  let cine = null, cineT = null;
+  let cine = null, cineT = null, busyUntil = 0;
+  /* Rythme de la nuit : tant qu'une cinématique est à l'écran (ou programmée), FX.busy() est vrai. app.js le signale au serveur,
+     qui n'enchaine ni les actions des robots ni le lever du soleil par-dessus. */
+  const hold = ms => { busyUntil = Math.max(busyUntil, Date.now() + ms); };
+  FX.busy = () => Date.now() < busyUntil;
   const stars = n => Array.from({ length: n }, () => `<i style="left:${rnd(0, 100).toFixed(1)}%;top:${rnd(0, 70).toFixed(1)}%;animation-delay:${rnd(0, 3).toFixed(1)}s;transform:scale(${rnd(.4, 1.3).toFixed(2)})"></i>`).join('');
   const NIGHT_SUB = { 1: 'Le village s\'endort… les rôles s\'éveillent un à un.', 2: 'Les loups ont goûté au sang… ils reviennent.' };
   const roman = n => { const R = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]; let s = ''; if (n > 39) return String(n); for (const [v, c] of R) while (n >= v) { s += c; n -= v; } return s; };
@@ -183,8 +187,9 @@
   })();
   FX.cinematic = function (kind, o = {}) {
     if (!cine) { cine = document.createElement('div'); cine.id = 'cine'; document.body.appendChild(cine); }
-    clearTimeout(cineT);
+    clearTimeout(cineT); hold(o.ms || 0);
     const night = o.night || 1, big = kind === 'night1', ms = o.ms || ({ night1: 5200, night: 3600, dawn: 3200, kill: 2600, defense: 2400, lock: 2200, win: 5200, lose: 5200 }[kind] || 3000);
+    hold(ms);
     const T = o.title || '', S = o.sub || '';
     let h = '';
     if (kind === 'night1' || kind === 'night') {
@@ -228,6 +233,7 @@
     let nightDelay = 0;
     if (dayDeath) { FX.kill(); FX.cinematic('kill', { title: names, sub: 'Éliminé' }); if (newNight) nightDelay = 2900; }
     if (newNight) {
+      hold(nightDelay + (g.night === 1 ? 5200 : 3600));        // la mort du jour puis la nuit se jouent d'abord : les rôles ne se réveillent pas par-dessus
       const go = () => {
         FX.music('night'); FX.whoosh(false); FX.gong();
         FX.cinematic(g.night === 1 ? 'night1' : 'night', { night: g.night });
@@ -240,12 +246,14 @@
       /* Le soleil se lève APRÈS le dernier rôle : on attend que le Narrateur ait fini de rendormir le dernier rôle et annonce l'aube (FX.dawnStart, appelé par narrator.js).
          Sans Narrateur : courte pause après la dernière action. Garde-fou si la voix ne répond jamais. */
       const run = () => {
+        hold(died.length ? 5400 : 3300);
         FX.music('day'); FX.bell(); FX.whoosh(true);
         FX.cinematic('dawn', { title: 'LE JOUR SE LÈVE', sub: 'Jour ' + g.night });
         if (died.length) setTimeout(() => { FX.kill(); FX.cinematic('kill', { title: names, sub: died.length > 1 ? 'Le village pleure ses morts' : 'Le village pleure l\'un des siens' }); }, 2600);
       };
       clearTimeout(dawnTimer); dawnPend = run; FX.holdNight = true;
-      dawnTimer = setTimeout(FX.dawnStart, (window.NARR && window.NARR.enabled) ? 45000 : 3500);   // pause visible entre le dernier rôle et le lever du soleil
+      const paced = !!(pg && pg.dawnWait);          // le serveur a déjà attendu la fin de la narration : le soleil se lève tout de suite
+      dawnTimer = setTimeout(FX.dawnStart, (window.NARR && window.NARR.enabled) ? 20000 : (paced ? 300 : 3500));   // pause visible entre le dernier rôle et le lever du soleil
     }
     if (g.step === 'defense' && !(pg && pg.step === 'defense' && pg.def && g.def && pg.def.cur === g.def.cur)) {
       FX.music('tension'); FX.sting();

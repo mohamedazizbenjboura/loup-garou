@@ -487,7 +487,7 @@ function game0() {
   }
   const canVote = !!(a && a.kind === 'dayvote');
   const vcands = A.filter(p => p.id !== me && (!g.rv || g.rv.includes(p.id)));
-  const vtitle = g.rv ? `🔒 VOTE VERROUILLÉ — uniquement entre ${g.rv.map(nm).join(', ')}` : (g.vround ? '🗳️ REVOTE — tout le monde peut être voté' : `${g.second ? 'SECOND VOTE — ' : ''}Vote du village — le vote du chef compte double`);
+  const vtitle = g.rv ? `🔒 VOTE VERROUILLÉ — uniquement entre ${g.rv.map(nm).join(', ')}` : (g.vround ? '🗳️ REVOTE — tout le monde peut être voté' : `${g.second ? 'SECOND VOTE — ' : ''}Vote du village`);
   h += `<div class="banner ${g.rv ? 'lockb' : ''}">⚖️ ${vtitle}</div>${log}<div class="panel"><h2>Qui doit être éliminé ?</h2>
     <p class="hint">Discutez librement, puis votez. ${canVote && a.voted ? '✔ Ton vote : ' + nm(a.voted) : (canVote ? '' : (PV && PV.alive ? 'Tu ne peux pas voter.' : 'Tu es mort : tu observes.'))} · ${g.dv.length} / ${A.filter(p => !g.noVote[p.id]).length} votes</p>
     ${list(vcands, canVote ? 'pick' : '', p => canVote ? gact(`data-k="dv" data-id="${p.id}"`) : '')}${juge}</div>`;
@@ -542,6 +542,14 @@ app.addEventListener('click', e => {
   }
 });
 home();
+
+/* Rythme de la nuit : on prévient le serveur tant que le Narrateur parle ou qu'une cinématique est à l'écran, pour que les robots et le lever du soleil attendent. */
+let lastBusy = null;
+setInterval(() => {
+  if (!me || !ws || ws.readyState !== 1) { lastBusy = null; return; }
+  const b = !!((window.NARR && NARR.busy && NARR.busy()) || (window.FX && FX.busy && FX.busy()));
+  if (b !== lastBusy) { lastBusy = b; txq({ t: 'narr', busy: b }); }
+}, 150);
 
 /* Rafraîchir / fermer la page = quitter la partie tout de suite (plus de place fantôme : le Chef n'attend pas le délai de grâce).
    beforeunload ne se déclenche pas quand on change d'application sur téléphone : on ne sort donc que sur un vrai rafraîchissement / fermeture. */
