@@ -58,9 +58,7 @@ function castVote(r, id, target) {
 const MAXCHAT = 120;
 function sayMsg(r, id, text) {
   const p = r.players.get(id), g = r.g;
-  if (!p || r.phase !== 'game' || !g || g.winner || !g.alive[id] || g.muted === id) return false;
-  if (!['talk', 'dayvote', 'defense'].includes(g.step)) return false;
-  if (g.step === 'defense' && !(g.def && g.def.cur === id)) return false;
+  if (!p || r.phase !== 'game' || !g || !g.alive[id] || g.muted === id) return false;     // chat écrit ouvert à tout moment (sauf morts et muets)
   text = String(text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220);
   if (!text) return false;
   const now = Date.now();
@@ -71,9 +69,8 @@ function sayMsg(r, id, text) {
   if (r.chat.length > MAXCHAT) r.chat.splice(0, r.chat.length - MAXCHAT);
   return true;
 }
-function setSpeaker(r, who) {                                  // un Chef-robot donne la parole aux humains
-  const g = r.g;
-  if (r.phase === 'game' && g && g.step === 'talk' && r.players.has(who) && g.alive[who] && g.muted !== who) { r.speaker = who; bc(r); }
+function setSpeaker(r, who) {                                  // un Chef-robot donne la parole (mêmes règles que pour un humain)
+  if (E.giveFloor(r, r.chief, who)) bc(r);
 }
 const API = { bc, vote: castVote, say: sayMsg, speaker: setSpeaker };
 
@@ -134,9 +131,10 @@ wss.on('connection', ws => {
       r.phase = 'vote'; r.votes = {}; r.tally = null; r.round = 0; r.cands = [...r.players.keys()]; bc(r);
     } else if (m.t === 'vote') { if (castVote(r, id, m.target)) bc(r); }
     else if (m.t === 'speak') {
-      const ok = (r.phase === 'play') || (r.phase === 'game' && r.g.step === 'talk');
-      if (ok && id === r.chief && (!r.g || r.g.alive[id] !== false)) { r.speaker = (m.id && r.players.has(m.id) && (!r.g || (r.g.alive[m.id] && r.g.muted !== m.id))) ? m.id : null; bc(r); }
-    } else if (m.t === 'start' && r.phase === 'play' && id === r.host) {
+      if (r.phase === 'game') { if (E.giveFloor(r, id, String(m.id || ''))) bc(r); }          // débat tour à tour : le Chef choisit qui parle (seul), quand personne ne parle
+      else if (r.phase === 'play' && id === r.chief) { r.speaker = (m.id && r.players.has(m.id)) ? m.id : null; bc(r); }
+    } else if (m.t === 'pass') { if (r.phase === 'game' && E.passFloor(r, id)) bc(r); }       // « passe » : le parleur (ou le Chef) rend la parole
+    else if (m.t === 'start' && r.phase === 'play' && id === r.host) {
       const err = E.validateLock(r); if (err) return send(ws, { t: 'err', m: 'Les rôles ne correspondent plus : recommencez. (' + err + ')' });
       r.chat = []; r.chatN = 0; r.botMem = {};
       E.startGame(r); bc(r);

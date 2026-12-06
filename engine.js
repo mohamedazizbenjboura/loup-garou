@@ -60,7 +60,7 @@ function startGame(r) {
     protect: null, protectedLast: null, target: null, conv: null, convUsed: {}, infected: {}, ancienUsed: false, lAncienUsed: false, muteUsed: false, muted: null, vround: 0, defended: {}, rv: null, def: null,
     healed: false, poisoned: null, witch: { heal: true, poison: true }, idiot: {}, model: null, mark: null, renardLost: false, spy: {}, caught: null,
     ench: {}, rusty: null, lbTarget: null, allowed: null, jugeReq: false, jugeUsed: false, second: false, powersLost: false, seen: {}, fox: {},
-    angeWin: false, winner: null
+    angeWin: false, winner: null, spoke: {}
   };
   r.phase = 'game'; r.speaker = null;
   startNight(r);
@@ -180,8 +180,26 @@ function toVote(r) {
   g.step = 'dayvote'; g.vv = {}; g.rv = null; g.vround = 0; g.defended = {}; g.def = null; g.log = ['🗳️ Le vote du village commence.']; r.speaker = null;
   check(r); return true;
 }
+/* ---------------- Débat tour à tour ----------------
+   Le Chef donne la parole à un joueur ; il parle SEUL, puis dit « passe ». Le Chef choisit alors le suivant (parmi ceux qui
+   n'ont pas encore parlé aujourd'hui), et ainsi de suite, puis il lance le vote. Le chat écrit, lui, est ouvert à tout moment. */
+const canSpeak = (r, i) => !!r.g.alive[i] && r.g.muted !== i && !(r.players.get(i) || {}).left;
+const waiting = r => alive(r).filter(i => canSpeak(r, i) && !(r.g.spoke || {})[i]);
+function giveFloor(r, by, who) {
+  const g = r.g;
+  if (!g || r.phase !== 'game' || g.step !== 'talk' || g.winner) return false;
+  if (by !== r.chief || !g.alive[by] || r.speaker) return false;          // seul le Chef, et seulement quand personne ne parle
+  if (typeof who !== 'string' || !canSpeak(r, who) || (g.spoke || {})[who]) return false;
+  r.speaker = who; return true;
+}
+function passFloor(r, by) {
+  const g = r.g;
+  if (!g || r.phase !== 'game' || g.step !== 'talk' || g.winner || !r.speaker) return false;
+  if (by !== r.speaker && !(by === r.chief && g.alive[by])) return false;   // le parleur « passe » ; le Chef peut aussi couper la parole
+  (g.spoke = g.spoke || {})[r.speaker] = true; r.speaker = null; return true;
+}
 function startDay(r) {
-  const g = r.g; g.step = 'talk'; g.vv = {}; r.speaker = null;
+  const g = r.g; g.step = 'talk'; g.vv = {}; g.spoke = {}; r.speaker = null;
   const mo = rl(r, 'montreur')[0];
   if (mo && neighbors(r, mo).some(i => isWolf(r, i))) g.log.push('🐻 L\'ours grogne : un loup est voisin du Montreur d\'Ours !');
 }
@@ -417,7 +435,7 @@ function playerLeft(r, id) {
 function pub(r) {
   const g = r.g;
   return {
-    code: r.code, size: r.size, need: need(r), phase: r.phase, host: r.host, chief: r.chief, speaker: r.speaker,
+    code: r.code, size: r.size, need: need(r), phase: r.phase, host: r.host, chief: r.chief, speaker: r.speaker, spoke: g ? Object.keys(g.spoke || {}) : [],
     players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left, bot: !!p.bot })),
     chat: (r.chat || []).slice(-40),
     roles: r.roles, voted: Object.keys(r.votes), cands: r.cands, tally: r.tally, round: r.round,
@@ -459,4 +477,4 @@ function priv(r, id) {
   return p;
 }
 
-module.exports = { CFG, ROLES, RN, CAMP, WOLFR, NIGHT, startGame, toVote, act, check, playerLeft, pub, priv, validateLock, total, need, alive, isWolf, powerOn, actors, winner, voters };
+module.exports = { CFG, ROLES, RN, CAMP, WOLFR, NIGHT, startGame, toVote, giveFloor, passFloor, waiting, act, check, playerLeft, pub, priv, validateLock, total, need, alive, isWolf, powerOn, actors, winner, voters };

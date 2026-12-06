@@ -246,6 +246,7 @@ function subOf(p) {
   const g = S.g; let sub = '';
   if (g) { const rv = g.rev[p.id]; sub = !g.alive[p.id] ? `☠️ ${rv ? roleInfo(rv).icon + ' ' + roleInfo(rv).name : 'Mort'}` : (S.chief === p.id ? '👑 Chef' : (g.idiot[p.id] ? '🤡 sans vote' : (g.muted === p.id ? '🤐 muet' : ''))); if (g.winner && g.alive[p.id] && rv) sub = roleInfo(rv).icon + ' ' + roleInfo(rv).name; }
   else sub = S.chief === p.id ? '👑 Chef du village' : S.host === p.id ? 'Hôte' : '';
+  if (g && g.step === 'talk' && g.alive[p.id]) { const t = S.speaker === p.id ? '🎙️ parle' : ((S.spoke || []).includes(p.id) ? '✔ a parlé' : ''); if (t) sub = sub ? sub + ' · ' + t : t; }   // débat tour à tour
   return sub;
 }
 function card(p, cls = '', act = '') {
@@ -450,10 +451,20 @@ function game0() {
 
   /* ---- Jour ---- */
   if (g.step === 'talk') {
-    h += `<div class="banner">☀️ Jour ${g.night} — 👑 ${nm(S.chief)} anime le débat</div>${log}<div class="speakerbox">${S.speaker ? `🎙️ <b>${nm(S.speaker)}</b> a la parole` : 'Silence dans le village…'}</div>
-    <div class="panel"><h2>Débat du village</h2><p class="hint">${isChief ? 'Donne la parole à un joueur en cliquant dessus.' : 'Seul le joueur désigné par le chef peut parler.'}</p>
-    ${list(P, isChief ? 'pick' : '', p => isChief && g.alive[p.id] ? `data-act="speak" data-id="${p.id}"` : '')}
-    ${isChief ? `<div class="row"><button class="ghost" data-act="speak" data-id="">🤫 Couper la parole</button><button data-act="tovote">⚖️ Passer au vote</button></div>` : ''}${juge}</div>`;
+    /* Débat tour à tour : le Chef donne la parole, le joueur parle SEUL puis « passe », le Chef choisit le suivant, puis le vote. Le chat écrit reste ouvert à tous. */
+    const sp = S.speaker, mineTurn = sp === me, todo = A.filter(p => g.muted !== p.id && !(S.spoke || []).includes(p.id));
+    const canPick = isChief && !!(PV && PV.alive) && !sp;
+    const sbox = sp ? `🎙️ <b>${nm(sp)}</b> a la parole — il parle seul` : (todo.length ? (canPick ? '👑 À toi de donner la parole' : `👑 ${nm(S.chief)} choisit qui parle ensuite…`) : '✅ Tout le monde a parlé');
+    let hint;
+    if (mineTurn) hint = 'C\'est ton tour : tu parles seul. Quand tu as fini, clique sur « Passe ».';
+    else if (canPick) hint = todo.length ? `Clique sur le joueur qui parle ensuite (${todo.length} restant${todo.length > 1 ? 's' : ''}).` : 'Tout le monde a parlé : lance le vote !';
+    else if (isChief && sp) hint = 'Si ça dure trop, tu peux couper la parole avec « Passe ».';
+    else hint = sp ? 'Écoute : seul le joueur désigné parle (le chat reste ouvert à tous).' : 'Le Chef choisit qui parle ensuite (le chat reste ouvert à tous).';
+    h += `<div class="banner">☀️ Jour ${g.night} — 👑 ${nm(S.chief)} anime le débat</div>${log}<div class="speakerbox">${sbox}</div>
+    <div class="panel"><h2>Débat du village</h2><p class="hint">${hint}</p>
+    ${list(P, canPick ? 'pick' : '', p => canPick && todo.some(t => t.id === p.id) ? `data-act="speak" data-id="${p.id}"` : '')}
+    ${mineTurn ? '<button class="wide" data-act="pass">✋ Passe — j\'ai fini</button>' : ''}
+    ${isChief ? `<div class="row">${sp && !mineTurn ? '<button class="ghost" data-act="pass">⏭️ Passe (couper la parole)</button>' : ''}<button ${(todo.length || sp) ? 'class="ghost"' : ''} data-act="tovote">⚖️ Passer au vote</button></div>` : ''}${juge}</div>`;
     return h;
   }
   const canVote = !!(a && a.kind === 'dayvote');
@@ -478,6 +489,7 @@ app.addEventListener('click', e => {
   else if (a === 'rmbot') tx({ t: 'rmbot', id });
   else if (a === 'vote') { myVote = id; tx({ t: 'vote', target: id }); window.FX && FX.vote(); render(); }
   else if (a === 'speak') tx({ t: 'speak', id });
+  else if (a === 'pass') tx({ t: 'pass' });
   else if (a === 'start') tx({ t: 'start' });
   else if (a === 'tovote') tx({ t: 'tovote' });
   else if (a === 'restart') tx({ t: 'restart' });

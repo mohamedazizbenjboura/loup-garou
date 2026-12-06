@@ -13,13 +13,12 @@
   try { CHAT.tts = localStorage.getItem('loup_tts') === '1'; } catch (e) {}
   let box, logEl, form, input, btnStt, btnTts, btnMin, st = null, lastKey = '', lastSpoken = 0, rec = null;
 
-  const STEPS = ['talk', 'dayvote', 'defense'];
-  const showNow = () => !!(st && st.S.phase === 'game' && st.S.g && !st.S.g.winner && STEPS.includes(st.S.g.step));
+  // Le chat écrit est ouvert à tout moment de la partie (nuit, jour, défense, vote, fin) pour tous les vivants non muets
+  const showNow = () => !!(st && st.S.phase === 'game' && st.S.g);
   const canWrite = () => {
     if (!showNow()) return false;
-    const { S, me, PV } = st, g = S.g;
-    if (!PV || !PV.alive || PV.muted) return false;
-    return g.step !== 'defense' || !!(g.def && g.def.cur === me);
+    const { PV } = st;
+    return !!(PV && PV.alive && !PV.muted);
   };
   const canVoice = () => {                                           // on ne transcrit que quand ta voix est réellement « ouverte » aux autres
     if (!canWrite() || (typeof muted !== 'undefined' && muted)) return false;
@@ -30,7 +29,7 @@
   function build() {
     if (box) return;
     box = document.createElement('div'); box.id = 'chatbox'; box.style.display = 'none';
-    box.innerHTML = '<div class="chh"><b>💬 Débat du village</b><span class="chb">' +
+    box.innerHTML = '<div class="chh"><b>💬 Discussion du village</b><span class="chb">' +
       (SR ? '<button type="button" data-c="stt" title="Transcrire ma voix en texte pour que les robots m\'entendent">🎤</button>' : '') +
       '<button type="button" data-c="tts" title="Lire les robots à voix haute">🔈</button>' +
       '<button type="button" data-c="min" title="Réduire / agrandir">▾</button></span></div>' +
@@ -60,20 +59,22 @@
     const w = canWrite();
     input.disabled = !w;
     const g = st && st.S.g;
-    input.placeholder = w ? 'Parle au village… (cite un joueur pour qu\'il te réponde)'
+    input.placeholder = w ? 'Écris au village… (cite un joueur pour qu\'il te réponde)'
       : (st && st.PV && !st.PV.alive ? 'Tu es mort : tu observes en silence.'
-        : (g && g.step === 'defense' ? 'Seul l\'accusé peut parler pendant sa défense.' : 'Tu ne peux pas parler maintenant.'));
+        : (st && st.PV && st.PV.muted ? 'Le Loup Noir t\'a réduit au silence.' : 'Tu ne peux pas écrire maintenant.'));
   }
 
   function renderLog() {
     const { S, me } = st, g = S.g;
-    const msgs = (S.chat || []).filter(m => m.n === g.night);
-    const key = g.night + ':' + (msgs.length ? msgs[msgs.length - 1].i : 0) + ':' + msgs.length;
+    const msgs = (S.chat || []);
+    const key = msgs.length ? msgs[msgs.length - 1].i + ':' + msgs.length : '0';
     if (key === lastKey) return; lastKey = key;
     const stick = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 30;
     logEl.textContent = '';
-    if (!msgs.length) { const d = document.createElement('div'); d.className = 'cm0'; d.textContent = 'Le débat commence : accusez, défendez-vous, interrogez les autres…'; logEl.appendChild(d); }
+    if (!msgs.length) { const d = document.createElement('div'); d.className = 'cm0'; d.textContent = 'Le chat est ouvert à tout moment : accusez, défendez-vous, interrogez les autres…'; logEl.appendChild(d); }
+    let lastN = null;
     for (const m of msgs) {
+      if (m.n !== lastN) { lastN = m.n; const s = document.createElement('div'); s.className = 'cm0'; s.textContent = '— Nuit ' + m.n + ' —'; logEl.appendChild(s); }
       const d = document.createElement('div'); d.className = 'cm' + (m.id === me ? ' me' : '') + (m.bot ? ' bot' : '');
       const n = document.createElement('b'); n.textContent = (m.bot ? '🤖 ' : '') + m.name + ' '; d.appendChild(n);
       d.appendChild(document.createTextNode(m.text)); logEl.appendChild(d);

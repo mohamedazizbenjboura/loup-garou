@@ -80,6 +80,8 @@ const claimOf = t => {
 const aliveIds = S => S.players.filter(p => S.g.alive[p.id]).map(p => p.id);
 const nameOf = (S, id) => (S.players.find(p => p.id === id) || {}).name || '?';
 const humansAlive = S => S.players.filter(p => !p.bot && !p.left && (!S.g || S.g.alive[p.id])).length;
+// joueurs vivants (et non muets) qui n'ont pas encore parlé aujourd'hui : le Chef leur donne la parole à tour de rôle
+const waitingIds = S => S.players.filter(p => !p.left && S.g.alive[p.id] && S.g.muted !== p.id && !(S.spoke || []).includes(p.id)).map(p => p.id);
 
 // Met à jour la mémoire d'un robot : faits publics, savoir privé, et lecture du chat
 function learn(b, id, S, P) {
@@ -203,7 +205,13 @@ function plan(S, P, id) {
   if (S.phase === 'vote') return S.voted.includes(id) ? null : 'vote';
   if (S.phase !== 'game' || !S.g || S.g.winner || S.g.step === 'end') return null;
   const g = S.g, a = P && P.act;
-  if (g.step === 'talk') return (S.chief === id && g.alive[id]) ? 'tovote' : null;
+  if (g.step === 'talk') {                                                   // débat tour à tour
+    if (!g.alive[id]) return null;
+    if (S.speaker === id) return 'pass';                                     // à moi : je parle seul, puis je passe
+    if (S.chief !== id) return null;
+    if (S.speaker) { const sp = S.players.find(x => x.id === S.speaker); return (sp && !sp.bot) ? 'chiefpass' : null; }   // un humain monopolise la parole : le Chef-robot la reprend
+    return waitingIds(S).length ? 'floor' : 'tovote';
+  }
   if (!a || a.done) return null;
   if (a.kind === 'dayvote' && a.voted) return null;
   if (a.kind === 'defense' && !a.self) { const c = g.def && g.def.cur, p = S.players.find(x => x.id === c); return (p && !p.bot) ? 'chiefskip' : null; }
@@ -211,12 +219,15 @@ function plan(S, P, id) {
 }
 const actKey = (S, P, id) => {
   const g = S.g, a = P && P.act;
-  return [S.phase, S.round, g && g.night, g && g.step, g && g.awake, g && g.vround, g && g.def && g.def.cur, a && a.kind, a && a.done, a && a.voted, a && a.heal, a && a.poison, a && a.victim, S.voted && S.voted.length].join('|');
+  return [S.phase, S.round, g && g.night, g && g.step, g && g.awake, g && g.vround, g && g.def && g.def.cur, a && a.kind, a && a.done, a && a.voted, a && a.heal, a && a.poison, a && a.victim, S.voted && S.voted.length, S.speaker, S.spoke && S.spoke.length].join('|');
 };
 function delayFor(pl, S) {
   const hum = humansAlive(S) > 0; let ms;
   if (pl === 'vote') ms = between(1500, 6000);
-  else if (pl === 'tovote') ms = hum ? between(45000, 75000) : between(1500, 3000);
+  else if (pl === 'tovote') ms = hum ? between(4000, 9000) : between(1500, 3000);      // tout le monde a parlé
+  else if (pl === 'floor') ms = hum ? between(2500, 6000) : between(800, 1800);
+  else if (pl === 'pass') ms = hum ? between(9000, 18000) : between(1500, 3000);
+  else if (pl === 'chiefpass') ms = between(60000, 90000);
   else if (pl === 'chiefskip') ms = between(65000, 90000);
   else if (pl === 'act:defense') ms = hum ? between(9000, 18000) : between(1500, 3000);
   else if (pl === 'act:dayvote') ms = hum ? between(4000, 22000) : between(1200, 3000);
@@ -233,6 +244,8 @@ function makeAct(b, id, S, P, pl, mem) {
     return { t: 'vote', target: (S.round >= 2 && c.length) ? c[0] : (pick(c) || S.cands[0]) };
   }
   if (pl === 'tovote') return { t: 'tovote' };
+  if (pl === 'floor') { const w = waitingIds(S); return w.length ? { t: 'speak', id: pick(w) } : null; }
+  if (pl === 'pass' || pl === 'chiefpass') return { t: 'pass' };
   if (pl === 'chiefskip') return { t: 'act', do: 'enddef' };
   const al = aliveIds(S), others = al.filter(i => i !== id), W = (P && P.wolves) || [];
   const top = cands => (rank(b, S, cands)[0]) || pick(cands);
@@ -308,15 +321,6 @@ function trySay(r, p, api) {
   if (text && api.say(r, p.id, text)) { b.said.add(text); b.n++; api.bc(r); }
   else { b.n++; if (b.reply.length) b.reply.length = 0; }
 }
-function floor(r, p, S, b, api) {
-  const g = S.g; if (!g || g.step !== 'talk' || S.chief !== p.id || !g.alive[p.id]) return;
-  const hums = S.players.filter(h => !h.bot && !h.left && g.alive[h.id] && g.muted !== h.id);
-  if (!hums.length) return;
-  const now = Date.now();
-  if (hums.length === 1 && S.speaker === hums[0].id) return;
-  if (S.speaker && hums.some(h => h.id === S.speaker) && now - b.floorAt < 28000 * SPEED()) return;
-  b.floorAt = now; api.speaker(r, hums[b.floorN++ % hums.length].id);
-}
 function fire(r, p, key, api) {
   p.botTimer = null; if (r.closed || !r.players.has(p.id)) return;
   const S = E.pub(r), P = E.priv(r, p.id), pl = plan(S, P, p.id);
@@ -325,10 +329,13 @@ function fire(r, p, key, api) {
   const b = brain(r.botMem, p.id), msg = makeAct(b, p.id, S, P, pl, r.botMem);
   if (!msg) return;
   if (pl === 'tovote') { const l = pick(T.chief); if (api.say(r, p.id, l)) b.said.add(l); }
+  if (pl === 'pass') { const t = speak(b, p.id, S, P); if (t && api.say(r, p.id, t)) { b.said.add(t); b.n++; } }      // son tour de parole : il parle seul, puis passe
   if (pl === 'act:defense') { const l = lineFor('def', b, p.id, S, P); if (l && api.say(r, p.id, l)) b.said.add(l); }
   let ok = false;
   if (msg.t === 'vote') ok = api.vote(r, p.id, msg.target);
   else if (msg.t === 'tovote') ok = r.chief === p.id && E.toVote(r);
+  else if (msg.t === 'speak') ok = E.giveFloor(r, p.id, msg.id);
+  else if (msg.t === 'pass') ok = E.passFloor(r, p.id);
   else ok = E.act(r, p.id, msg);
   if (!ok) return;
   if (pl === 'act:dayvote') {                                                   // il annonce son vote avec sa raison
@@ -357,7 +364,7 @@ function kick(r, api) {
         p.botTimer = setTimeout(() => fire(r, p, key, api), 300); if (p.botTimer.unref) p.botTimer.unref();
       }
     }
-    if (S.phase === 'game' && S.g) { schedSay(r, p, S, b, api); floor(r, p, S, b, api); }
+    if (S.phase === 'game' && S.g) schedSay(r, p, S, b, api);
   }
   if (!r.botTick) { r.botTick = setInterval(() => kick(r, api), Math.max(300, 4000 * SPEED())); if (r.botTick.unref) r.botTick.unref(); }
 }
