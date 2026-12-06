@@ -109,16 +109,16 @@ async function reconnect() {
 async function start(first) {
   leaving = false; reconnecting = false;
   const wsUrl = window.LOUP_WS ? String(window.LOUP_WS).trim() : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-  const micP = Promise.race([mic(), new Promise(r => setTimeout(r, 12000))]);
+  (window.__wsLog = window.__wsLog || []).push('start'); const micP = Promise.race([mic(), new Promise(r => setTimeout(r, 12000))]);
   let opened = false;
   for (let i = 0; i < 5; i++) {
     if (opened) break;
     if (i === 1) toast('R\u00e9veil du serveur\u2026 patiente jusqu\u2019\u00e0 1 minute.');
     opened = await new Promise(res => {
-      const w = new WebSocket(wsUrl); let done = false;
+      const w = new WebSocket(wsUrl); let done = false; const L = (window.__wsLog = window.__wsLog || []), T0 = Date.now(); L.push('try ' + i + ' ' + wsUrl); w.addEventListener('error', () => L.push('error@' + (Date.now() - T0))); w.addEventListener('open', () => L.push('open@' + (Date.now() - T0)));
       const t = setTimeout(() => { if (!done) { done = true; try { w.close(); } catch (e) {} res(false); } }, 20000);
       w.onopen = () => { if (done) { try { w.close(); } catch (e) {} return; } done = true; clearTimeout(t); ws = w; res(true); };
-      w.onclose = () => { if (!done) { done = true; clearTimeout(t); res(false); } };
+      w.onclose = () => { L.push('close@' + (Date.now() - T0) + ' done=' + done); if (!done) { done = true; clearTimeout(t); res(false); } };
     });
     if (!opened) await new Promise(r => setTimeout(r, 3000));
   }
@@ -142,12 +142,14 @@ function onMsg(m) {
   else if (m.t === 'state') {
     const prevS = S; S = m.s; PV = m.p;
     try { window.FX && FX.onState(prevS, S, me); } catch (e) { console.error(e); }
+    try { window.CHAT && CHAT.onState(S, me, PV, tx); } catch (e) { console.error(e); }       // débat écrit (humains + robots)
     try { window.NARR && NARR.onState(prevS, S, me, ROLES); } catch (e) { console.error(e); }       // le Narrateur (voix française + sous-titres)
     if (!S.voted.includes(me)) myVote = null;
     const k = PV && PV.act ? PV.act.kind : null;
     if (k !== selFor) { sel = []; selFor = k; }          // sélection multiple (Cupidon, Flûtiste, Bouc) remise à zéro à chaque nouvelle étape
     if (k !== 'sorciere') poison = false;
     try { syncPeers(); } catch (e) { console.error(e); }      // une erreur vocale ne doit JAMAIS empecher l'affichage de l'etat du jeu
+    while (pendSig.length) { const x = pendSig.shift(); onSig(x[0], x[1]); }
     try { applyAudio(); } catch (e) { console.error(e); }
     render();
   } else if (m.t === 'sig') onSig(m.from, m.data);
@@ -155,12 +157,28 @@ function onMsg(m) {
 
 /* ---------- VOCAL (WebRTC maillage) ---------- */
 function syncPeers() {
-  const ids = S.players.filter(p => !p.left).map(p => p.id).filter(i => i !== me);
+  const ids = S.players.filter(p => !p.left && !p.bot).map(p => p.id).filter(i => i !== me);   // les robots n'ont pas de micro : aucune connexion vocale à ouvrir
   ids.forEach(id => peers.has(id) || mkPeer(id));
   [...peers.keys()].forEach(id => { if (!ids.includes(id)) { const p = peers.get(id); p.pc.close(); p.el && p.el.remove(); peers.delete(id); } });
 }
+const pendSig = [];
+const txq = o => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) {} };   // envoi silencieux (pas de message d'erreur a l'ecran)
+const ICE = () => ({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }].concat(Array.isArray(window.LOUP_TURN) ? window.LOUP_TURN : []) });
+async function offer(id, p, restart) {
+  const pc = p.pc;
+  try { await pc.setLocalDescription(await pc.createOffer(restart ? { iceRestart: true } : undefined)); txq({ t: 'sig', to: id, data: { d: pc.localDescription } }); }
+  catch (e) { p.log.push('offer-err ' + e.message); }
+}
 function mkPeer(id) {
-  const pc = new RTCPeerConnection(STUN), p = { pc, q: [], el: null };
+  const pc = new RTCPeerConnection(ICE()), p = { pc, q: [], el: null, t0: Date.now(), log: [], tries: 0, ok: null };
+  pc.onconnectionstatechange = () => p.log.push(pc.connectionState + '@' + (Date.now() - p.t0));
+  p.wd = setInterval(() => {                       // surveillance : une liaison vocale qui ne s'etablit pas est relancee automatiquement
+    if (peers.get(id) !== p) return clearInterval(p.wd);
+    if (pc.connectionState === 'connected') { if (p.ok == null) p.ok = Date.now() - p.t0; return; }
+    const age = Date.now() - p.t0; if (p.tries >= 4 || age < 15000 * (Math.pow(2, p.tries + 1) - 1)) return;   // relances espacees : 15 s, 45 s, 105 s, 225 s
+    p.tries++; p.log.push('relance#' + p.tries + '@' + age);
+    if (me > id) offer(id, p, true); else txq({ t: 'sig', to: id, data: { nudge: 1 } });
+  }, 2000);
   peers.set(id, p);
   if (stream) stream.getTracks().forEach(t => pc.addTrack(t, stream)); else pc.addTransceiver('audio', { direction: 'recvonly' });
   pc.onicecandidate = e => e.candidate && tx({ t: 'sig', to: id, data: { c: e.candidate } });
@@ -175,11 +193,13 @@ function mkPeer(id) {
   };
 }
 async function onSig(from, data) {
+  if (!S) { pendSig.push([from, data]); return; }                // signal recu avant le 1er etat de jeu : on le garde au lieu de le perdre
+  if (data.nudge) { if (!peers.has(from)) mkPeer(from); if (me > from) offer(from, peers.get(from), true); return; }
   if (!S) return;
   if (!peers.has(from)) mkPeer(from);
   const p = peers.get(from), pc = p.pc;
   if (data.d) {
-    await pc.setRemoteDescription(data.d);
+    try { await pc.setRemoteDescription(data.d); } catch (e) { p.log.push('remote-err ' + e.message); return; }
     p.q.splice(0).forEach(c => pc.addIceCandidate(c).catch(() => {}));
     if (data.d.type === 'offer') { await pc.setLocalDescription(await pc.createAnswer()); tx({ t: 'sig', to: from, data: { d: pc.localDescription } }); }
   } else if (data.c) pc.remoteDescription ? pc.addIceCandidate(data.c).catch(() => {}) : p.q.push(data.c);
@@ -232,7 +252,7 @@ function card(p, cls = '', act = '') {
   const g = S.g, sub = subOf(p);
   const dead = g && !g.alive[p.id];
   return `<div class="pl ${cls} ${dead ? 'dead' : ''} ${S.chief === p.id ? 'chief' : ''} ${p.id === me ? 'me' : ''} ${S.voted.includes(p.id) && S.phase === 'vote' ? 'voted' : ''} ${g && g.dv.includes(p.id) && g.step === 'dayvote' ? 'voted' : ''}" data-pid="${p.id}" ${act}>
-  <div class="av">${esc((p.name[0] || '?').toUpperCase())}</div><b>${esc(p.name)}${p.id === me ? ' (toi)' : ''}</b><i>${sub}</i></div>`;
+  <div class="av">${esc((p.name[0] || '?').toUpperCase())}</div><b>${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.id === me ? ' (toi)' : ''}</b><i>${p.bot && !sub ? 'Robot' : sub}</i>${S.phase === 'lobby' && S.host === me && p.bot ? `<button class="botx" data-act="rmbot" data-id="${p.id}" title="Retirer ce robot">✕</button>` : ''}</div>`;
 }
 const head = () => `<header><div class="logo"><img src="img/favicon.png" alt="">Loup-Garou</div>
   <div class="code" data-act="copy" title="Copier le code">Salle <b>${S.code}</b></div>
@@ -271,9 +291,10 @@ function render() {
   let h = head();
   const P = S.players;
   if (S.phase === 'lobby') {
-    const empty = Array.from({ length: S.size - P.length }, () => `<div class="pl empty"><div class="av">?</div><b>En attente…</b><i></i></div>`).join('');
+    const mine = S.host === me, free = S.size - P.length;
+    const empty = Array.from({ length: free }, () => `<div class="pl empty${mine ? ' canbot' : ''}"><div class="av">?</div><b>En attente…</b>${mine ? '<button class="botbtn" data-act="addbot">🤖 Ajouter un robot</button>' : '<i></i>'}</div>`).join('');
     h += `<div class="panel"><h2>Salle d'attente</h2><p class="hint">${P.length} / ${S.size} joueurs. Partage le code <b>${S.code}</b>. Quand la salle est pleine, vous choisirez les rôles.</p>
-    <div class="players">${P.map(p => card(p)).join('')}${empty}</div></div>`;
+    <div class="players">${P.map(p => card(p)).join('')}${empty}</div>${mine && free > 1 ? '<div class="row"><button class="ghost" data-act="fillbots">🤖 Remplir toutes les places avec des robots</button></div>' : ''}</div>`;
   } else if (S.phase === 'roles') {
     const t = total(), isHost = S.host === me;
     const grp = c => `<div class="camp ${c}">${{ village: '🏘️ VILLAGE', loups: '🐺 LOUPS', solo: '✨ SOLITAIRES' }[c]}</div><div class="roles">${ROLES.filter(r => r.camp === c).map(r => {
@@ -447,11 +468,14 @@ function game0() {
 /* ---------- ÉVÉNEMENTS ---------- */
 app.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
-  const a = el.dataset.act, id = el.dataset.id;
+  const a = el.dataset.act, id = el.dataset.id; (window.__clk = window.__clk || []).push(a + '@' + (Date.now() - performance.timeOrigin | 0));
   if (a === 'create') start({ t: 'create', name: $('#name').value, size: $('#size').value });
   else if (a === 'join') { const c = $('#code').value.trim(); if (c.length < 4) return toast('Entre le code à 4 lettres.'); start({ t: 'join', name: $('#name').value, code: c }); }
   else if (a === 'role') tx({ t: 'role', id, d: +el.dataset.d });
   else if (a === 'lock') tx({ t: 'lock' });
+  else if (a === 'addbot') tx({ t: 'addbot' });
+  else if (a === 'fillbots') tx({ t: 'fillbots' });
+  else if (a === 'rmbot') tx({ t: 'rmbot', id });
   else if (a === 'vote') { myVote = id; tx({ t: 'vote', target: id }); window.FX && FX.vote(); render(); }
   else if (a === 'speak') tx({ t: 'speak', id });
   else if (a === 'start') tx({ t: 'start' });

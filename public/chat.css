@@ -1,0 +1,49 @@
+/* ---- Robots dans la salle d'attente ---- */
+.pl { position: relative; }
+.pl.empty.canbot { opacity: 1; border-style: dashed; }
+.pl.empty.canbot > b { opacity: .55; }
+.botbtn {
+  margin-top: 6px; padding: 7px 10px; font: 600 12px/1.2 'Cinzel', serif; letter-spacing: .03em; cursor: pointer;
+  color: #e3c374; background: rgba(40, 28, 10, .75); border: 1px solid #8a6d2f; border-radius: 8px; transition: background .15s, transform .1s;
+}
+.botbtn:hover { background: rgba(90, 62, 18, .85); }
+.botbtn:active { transform: scale(.97); }
+.botx {
+  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; padding: 0; line-height: 22px; text-align: center;
+  font-size: 12px; cursor: pointer; color: #e8b4b4; background: rgba(60, 10, 10, .8); border: 1px solid #7a2a2a; border-radius: 50%;
+}
+.botx:hover { background: rgba(130, 20, 20, .9); color: #fff; }
+
+/* ---- Débat du village (chat) ---- */
+#chatbox {
+  position: fixed; left: 12px; bottom: 12px; z-index: 40; width: 350px; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; color: #eadfc2; background: rgba(10, 8, 8, .92);
+  border: 1px solid #6b5a2a; border-radius: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, .6); backdrop-filter: blur(4px);
+  font: 400 14px/1.35 'Inter', system-ui, sans-serif;
+}
+#chatbox .chh { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid rgba(139, 109, 47, .35); }
+#chatbox .chh b { font: 700 13px 'Cinzel', serif; color: #e3c374; letter-spacing: .04em; }
+#chatbox .chb { display: flex; gap: 4px; }
+#chatbox .chb button {
+  width: 30px; height: 28px; padding: 0; cursor: pointer; font-size: 14px; color: #cdbf9a;
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(139, 109, 47, .45); border-radius: 6px;
+}
+#chatbox .chb button.on { background: rgba(140, 30, 30, .75); color: #fff; border-color: #c24; box-shadow: 0 0 8px rgba(200, 40, 40, .5); }
+#chatbox .chl { overflow-y: auto; padding: 8px 10px; height: 210px; max-height: 38vh; display: flex; flex-direction: column; gap: 5px; }
+#chatbox .cm { padding: 5px 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); word-wrap: break-word; overflow-wrap: anywhere; }
+#chatbox .cm b { color: #e3c374; font-weight: 600; }
+#chatbox .cm.bot { background: rgba(70, 50, 20, .35); }
+#chatbox .cm.me { background: rgba(120, 30, 30, .4); align-self: flex-end; }
+#chatbox .cm0 { color: #8a8068; font-style: italic; text-align: center; padding: 14px 6px; }
+#chatbox .chf { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid rgba(139, 109, 47, .35); }
+#chatbox .chf input {
+  flex: 1; min-width: 0; padding: 8px 10px; color: #f3ead0; background: rgba(0, 0, 0, .5);
+  border: 1px solid rgba(139, 109, 47, .5); border-radius: 8px; font: inherit;
+}
+#chatbox .chf input:disabled { opacity: .5; }
+#chatbox .chf button { padding: 0 14px; cursor: pointer; color: #1a1205; font-weight: 700; background: #d9b25a; border: 0; border-radius: 8px; }
+#chatbox.min .chl, #chatbox.min .chf { display: none; }
+@media (max-width: 700px) {
+  #chatbox { left: 8px; right: 8px; width: auto; bottom: 8px; }
+  #chatbox .chl { height: 150px; }
+}

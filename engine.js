@@ -418,7 +418,8 @@ function pub(r) {
   const g = r.g;
   return {
     code: r.code, size: r.size, need: need(r), phase: r.phase, host: r.host, chief: r.chief, speaker: r.speaker,
-    players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left })),
+    players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left, bot: !!p.bot })),
+    chat: (r.chat || []).slice(-40),
     roles: r.roles, voted: Object.keys(r.votes), cands: r.cands, tally: r.tally, round: r.round,
     g: g && { night: g.night, step: g.step, alive: g.alive, rev: g.rev, log: g.log, winner: g.winner, idiot: g.idiot, dv: Object.keys(g.vv), noVote: g.noVote, tied: g.tied, second: g.second, rv: g.rv || null, vround: g.vround || 0, muted: g.muted || null, cue: (g.step === 'night' && g.sub === 'loups') ? 'loups' : null, awake: (g.step === 'night' && g.sub) ? (AWAKE_FOLD[g.sub] || g.sub) : null, def: g.def ? { cur: g.def.cur, queue: g.def.queue, tied: g.def.tied, fresh: g.def.fresh, locked: g.def.locked } : null }
   };

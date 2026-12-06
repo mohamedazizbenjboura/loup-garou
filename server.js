@@ -2,6 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const { WebSocketServer } = require('ws');
 const E = require('./engine.js');            // moteur de jeu complet (toutes les règles / tous les rôles)
+const BOTS = require('./bots.js');           // joueurs-robots (jouent, votent, débattent)
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const ROLES = E.ROLES;
@@ -32,7 +33,49 @@ const send = (ws, m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 const clean = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 16);
 
 /* ================= ÉTAT ENVOYÉ ================= */
-function bc(r) { const s = E.pub(r); for (const p of r.players.values()) if (p.ws) send(p.ws, { t: 'state', s, p: E.priv(r, p.id) }); }
+function bc(r) {
+  const s = E.pub(r);
+  for (const p of r.players.values()) if (p.ws) send(p.ws, { t: 'state', s, p: E.priv(r, p.id) });
+  BOTS.kick(r, API);                                          // les robots réagissent au nouvel état (avec un délai « humain »)
+}
+const humansLeft = r => [...r.players.values()].some(x => !x.bot && !x.left);
+function closeRoom(r) { BOTS.closeRoom(r); rooms.delete(r.code); }
+
+/* Vote du Chef : même fonction pour les humains et les robots */
+function castVote(r, id, target) {
+  if (r.phase !== 'vote' || !r.players.has(id) || !r.cands.includes(target) || r.votes[id]) return false;
+  r.votes[id] = target;
+  if (Object.keys(r.votes).length === r.players.size) {
+    const cnt = {}; Object.values(r.votes).forEach(t => cnt[t] = (cnt[t] || 0) + 1);
+    const max = Math.max(...Object.values(cnt)), top = Object.keys(cnt).filter(k => cnt[k] === max);
+    r.tally = cnt;
+    if (top.length === 1) { r.chief = top[0]; r.phase = 'play'; r.speaker = null; }
+    else { r.cands = top; r.votes = {}; r.round++; }
+  }
+  return true;
+}
+/* Débat écrit (humains, voix transcrite, robots) : visible par tous, uniquement le jour */
+const MAXCHAT = 120;
+function sayMsg(r, id, text) {
+  const p = r.players.get(id), g = r.g;
+  if (!p || r.phase !== 'game' || !g || g.winner || !g.alive[id] || g.muted === id) return false;
+  if (!['talk', 'dayvote', 'defense'].includes(g.step)) return false;
+  if (g.step === 'defense' && !(g.def && g.def.cur === id)) return false;
+  text = String(text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (!text) return false;
+  const now = Date.now();
+  if (p.lastSay && now - p.lastSay < (p.bot ? 120 : 800)) return false;     // anti-flood
+  p.lastSay = now;
+  r.chatN = (r.chatN || 0) + 1;
+  (r.chat = r.chat || []).push({ i: r.chatN, id, name: p.name, text, bot: !!p.bot, n: g.night });
+  if (r.chat.length > MAXCHAT) r.chat.splice(0, r.chat.length - MAXCHAT);
+  return true;
+}
+function setSpeaker(r, who) {                                  // un Chef-robot donne la parole aux humains
+  const g = r.g;
+  if (r.phase === 'game' && g && g.step === 'talk' && r.players.has(who) && g.alive[who] && g.muted !== who) { r.speaker = who; bc(r); }
+}
+const API = { bc, vote: castVote, say: sayMsg, speaker: setSpeaker };
 
 /* ================= RÉSEAU ================= */
 wss.on('connection', ws => {
@@ -56,7 +99,7 @@ wss.on('connection', ws => {
     }
     if (m.t === 'create' && !room) {
       const size = Math.min(18, Math.max(4, parseInt(m.size) || 8));
-      room = { code: newCode(), size, host: id, phase: 'lobby', players: new Map(), roles: {}, votes: {}, cands: [], chief: null, speaker: null, round: 0, tally: null, g: null };
+      room = { code: newCode(), size, host: id, phase: 'lobby', players: new Map(), roles: {}, votes: {}, cands: [], chief: null, speaker: null, round: 0, tally: null, g: null, chat: [], chatN: 0 };
       rooms.set(room.code, room);
       const tok = uid() + uid();
       room.players.set(id, { id, name: clean(m.name) || 'Villageois', ws, tok });
@@ -75,6 +118,10 @@ wss.on('connection', ws => {
     if (!room) return;
     const r = room;
     if (m.t === 'sig') { const to = r.players.get(m.to); if (to) send(to.ws, { t: 'sig', from: id, data: m.data }); }
+    else if (m.t === 'addbot' && id === r.host) { if (BOTS.addBot(r)) bc(r); }                       // « + robot » sous un emplacement libre
+    else if (m.t === 'fillbots' && id === r.host) { let n = 0; while (BOTS.addBot(r)) n++; if (n) bc(r); }   // remplit tous les emplacements libres
+    else if (m.t === 'rmbot' && id === r.host) { if (BOTS.removeBot(r, String(m.id || ''))) bc(r); }
+    else if (m.t === 'say') { if (sayMsg(r, id, m.text)) bc(r); }
     else if (m.t === 'role' && r.phase === 'roles') {
       const def = ROLES.find(x => x.id === m.id); if (!def) return;
       const cur = r.roles[def.id] || 0, d = m.d > 0 ? 1 : -1, next = cur + d;
@@ -85,28 +132,23 @@ wss.on('connection', ws => {
     } else if (m.t === 'lock' && r.phase === 'roles' && id === r.host) {
       const err = E.validateLock(r); if (err) return send(ws, { t: 'err', m: err });
       r.phase = 'vote'; r.votes = {}; r.tally = null; r.round = 0; r.cands = [...r.players.keys()]; bc(r);
-    } else if (m.t === 'vote' && r.phase === 'vote' && r.cands.includes(m.target) && !r.votes[id]) {
-      r.votes[id] = m.target;
-      if (Object.keys(r.votes).length === r.players.size) {
-        const cnt = {}; Object.values(r.votes).forEach(t => cnt[t] = (cnt[t] || 0) + 1);
-        const max = Math.max(...Object.values(cnt)), top = Object.keys(cnt).filter(k => cnt[k] === max);
-        r.tally = cnt;
-        if (top.length === 1) { r.chief = top[0]; r.phase = 'play'; r.speaker = null; }
-        else { r.cands = top; r.votes = {}; r.round++; }
-      }
-      bc(r);
-    } else if (m.t === 'speak') {
+    } else if (m.t === 'vote') { if (castVote(r, id, m.target)) bc(r); }
+    else if (m.t === 'speak') {
       const ok = (r.phase === 'play') || (r.phase === 'game' && r.g.step === 'talk');
       if (ok && id === r.chief && (!r.g || r.g.alive[id] !== false)) { r.speaker = (m.id && r.players.has(m.id) && (!r.g || (r.g.alive[m.id] && r.g.muted !== m.id))) ? m.id : null; bc(r); }
     } else if (m.t === 'start' && r.phase === 'play' && id === r.host) {
       const err = E.validateLock(r); if (err) return send(ws, { t: 'err', m: 'Les rôles ne correspondent plus : recommencez. (' + err + ')' });
+      r.chat = []; r.chatN = 0; r.botMem = {};
       E.startGame(r); bc(r);
     } else if (m.t === 'tovote' && r.phase === 'game' && id === r.chief) {
       if (E.toVote(r)) bc(r);
     } else if (m.t === 'act') { E.act(r, id, m); bc(r); }
     else if (m.t === 'restart' && id === r.host && r.phase !== 'lobby') {
       for (const [pid, p] of r.players) if (p.left) r.players.delete(pid);
-      r.size = r.players.size; r.phase = 'roles'; r.roles = {}; r.votes = {}; r.chief = null; r.speaker = null; r.tally = null; r.g = null; bc(r);
+      r.size = r.players.size; r.phase = 'roles'; r.roles = {}; r.votes = {}; r.chief = null; r.speaker = null; r.tally = null; r.g = null;
+      r.chat = []; r.chatN = 0; r.botMem = {};
+      for (const p of r.players.values()) if (p.bot) { clearTimeout(p.botTimer); clearTimeout(p.sayTimer); p.botKey = null; p.botFired = null; }
+      bc(r);
     }
   });
   ws.on('close', () => {
@@ -125,14 +167,14 @@ function dropPlayer(r, id) {
     const p = r.players.get(id); if (!p) return;
     if (r.phase === 'game' && r.g) {
       E.playerLeft(r, id);                                   // meurt, passe les étapes en attente, vérifie la victoire
-      if (![...r.players.values()].some(x => !x.left)) return rooms.delete(r.code);
-      if (r.host === id) r.host = [...r.players.values()].find(x => !x.left).id;
+      if (!humansLeft(r)) return closeRoom(r);               // plus aucun humain : les robots ne gardent pas la salle ouverte
+      if (r.host === id) r.host = [...r.players.values()].find(x => !x.bot && !x.left).id;
       if (r.speaker === id) r.speaker = null;
       return bc(r);
     }
     r.players.delete(id); delete r.votes[id];
-    if (!r.players.size) return rooms.delete(r.code);
-    if (r.host === id) r.host = r.players.keys().next().value;
+    if (!humansLeft(r)) return closeRoom(r);
+    if (r.host === id) r.host = [...r.players.values()].find(x => !x.bot && !x.left).id;
     if (r.speaker === id) r.speaker = null;
     if (r.phase !== 'lobby') {
       r.size = r.players.size;
