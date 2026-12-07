@@ -9,7 +9,7 @@
    ===================================================================== */
 (function () {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const CHAT = window.CHAT = { stt: false, tts: false, min: window.innerWidth < 700 };
+  const CHAT = window.CHAT = { stt: false, tts: false, min: window.innerWidth < 1700 };   // chat réduit par défaut sur les écrans où il recouvrirait le panneau de jeu (on l'ouvre d'un clic sur ▴)
   try { CHAT.tts = localStorage.getItem('loup_tts') !== '0'; } catch (e) { CHAT.tts = true; }     // voix des robots ACTIVE par défaut (ils ne parlent que lorsqu'ils ont la parole)
   let box, logEl, form, input, btnStt, btnTts, btnMin, st = null, lastKey = '', lastSpoken = 0, rec = null, botTalking = 0, lastSpeaker = null;
 

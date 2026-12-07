@@ -478,7 +478,8 @@ function game0() {
     else if (canPick) hint = todo.length ? `Clique sur le joueur qui parle ensuite (${todo.length} restant${todo.length > 1 ? 's' : ''}).` : 'Tout le monde a parlé : lance le vote !';
     else if (isChief && sp) hint = 'Si ça dure trop, tu peux couper la parole avec « Passe ».';
     else hint = sp ? 'Écoute : seul le joueur désigné parle (le chat reste ouvert à tous).' : 'Le Chef choisit qui parle ensuite (le chat reste ouvert à tous).';
-    h += `<div class="banner">☀️ Jour ${g.night} — 👑 ${nm(S.chief)} anime le débat</div>${log}<div class="speakerbox">${sbox}</div>
+    const lim = S.talkLimit || 0, nSpoke = (S.spoke || []).length, turnTxt = lim ? ` — premier jour : seulement ${lim} tours de parole (${Math.min(nSpoke + (sp ? 1 : 0), lim)}/${lim}), puis le vote` : '';
+    h += `<div class="banner">☀️ Jour ${g.night} — 👑 ${nm(S.chief)} anime le débat${turnTxt}</div>${log}<div class="speakerbox">${sbox}</div>
     <div class="panel"><h2>Débat du village</h2><p class="hint">${hint}</p>
     ${list(P, canPick ? 'pick' : '', p => canPick && todo.some(t => t.id === p.id) ? `data-act="speak" data-id="${p.id}"` : '')}
     ${mineTurn ? '<button class="wide" data-act="pass">✋ Passe — j\'ai fini</button>' : ''}

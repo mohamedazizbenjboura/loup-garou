@@ -479,7 +479,14 @@ t('la voix de l\'Ancien compte 1 voix (réglable : CFG.ancienVote)', () => {
   const r2 = mkA(); E.CFG.ancienVote = 2; try { night(r2); voteMap(r2, map, { stopAtDefense: true }); } finally { E.CFG.ancienVote = 1; }
   eq(r2.g.def.fresh.join(), 'p3', 'avec ancienVote=2 : p3 a 3 voix, p4 seulement 2');
 });
-t('l\'Ancien éliminé PAR LE VOTE : les villageois perdent leurs pouvoirs (pas s\'il meurt autrement)', () => {
+t('premier jour : seulement 2 tours de parole, puis le vote démarre tout seul (les jours suivants : illimité)', () => {
+  const r = mk(['villageois', 'loup', 'villageois', 'villageois', 'villageois'], { chief: 'p1' }); night(r);
+  eq(r.g.step, 'talk'); eq(E.pub(r).talkLimit, 2);
+  ok(E.giveFloor(r, 'p1', 'p3')); ok(E.passFloor(r, 'p3')); eq(r.g.step, 'talk', 'après 1 tour on continue');
+  ok(E.giveFloor(r, 'p1', 'p4')); ok(E.passFloor(r, 'p4')); eq(r.g.step, 'dayvote', 'après 2 tours le vote commence');
+  ok(!E.giveFloor(r, 'p1', 'p5'), 'plus de parole une fois le vote lancé');
+}); 
+ t('l\'Ancien éliminé PAR LE VOTE : les villageois perdent leurs pouvoirs (pas s\'il meurt autrement)', () => {
   const r = mk(['ancien', 'loup', 'voyante', 'villageois', 'villageois', 'sorciere']); night(r); voteAll(r, 'p1');
   ok(dead(r, 'p1')); ok(r.g.powersLost, 'pouvoirs perdus'); eq(E.actors(r, 'voyante').length, 0, 'la Voyante n\'a plus de pouvoir'); eq(E.actors(r, 'sorciere').length, 0, 'la Sorcière non plus');
   const r2 = mk(['ancien', 'loup', 'voyante', 'villageois', 'villageois', 'sorciere']); night(r2, wolvesKill('p1'));

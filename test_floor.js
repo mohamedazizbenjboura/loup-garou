@@ -1,6 +1,7 @@
 'use strict';
 /* TEST DU DÉBAT TOUR À TOUR : le Chef donne la parole, le joueur parle seul puis passe, le Chef choisit le suivant. */
 const E = require('./engine.js');
+E.CFG.firstDayTurns = 0;   // ici on teste le débat illimité (la limite du 1er jour est testée dans test_engine.js)
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('   ✗ ' + m); } };
 

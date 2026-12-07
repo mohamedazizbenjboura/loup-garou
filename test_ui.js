@@ -81,28 +81,28 @@ function decide(S, P, id) {
   const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${CDP}`, '--remote-allow-origins=*', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--mute-audio', '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
   const cleanup = code => { try { chrome.kill(); } catch (e) {} try { server.close(); } catch (e) {} setTimeout(() => process.exit(code), 300); };
-  const hardStop = setTimeout(() => { console.log('✗ TIMEOUT global'); cleanup(1); }, 170000);
+  const hardStop = setTimeout(() => { console.log('✗ TIMEOUT global'); cleanup(1); }, 420000);
   try {
     const B = await openCDP();
     await B.send('Page.navigate', { url: `http://localhost:${PORT}/` });
     await until(() => B.ev(`!!document.querySelector('[data-act=create]')`), 15000, 'page d\'accueil');
     await B.shot('01_accueil');
-    await B.ev(`document.querySelector('#name').value='Aziz'; document.querySelector('#size').value='6'; document.querySelector('[data-act=create]').click(); true`);
+    await B.ev(`document.querySelector('#name').value='Aziz'; document.querySelector('#size').value='8'; document.querySelector('[data-act=create]').click(); true`);
     const code = await until(() => B.ev(`typeof S!=='undefined' && S && S.code`), 15000, 'création de salle');
     check('le navigateur crée une salle', /^[A-Z0-9]{4}$/.test(code), code);
     await B.ev('FX.init(); FX.state()');
 
-    // 5 bots rejoignent
+    // 7 bots rejoignent (8 joueurs : 2 loups contre 6 -> la partie dure assez pour voir la nuit 2 et la défense, même avec la règle de parité)
     const bots = [];
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 7; i++) {
       const w = new WebSocket(`ws://localhost:${PORT}`), b = { name: 'Bot' + i, ws: w, id: null, S: null, P: null, last: '', lastT: 0 };
       w.on('open', () => w.send(JSON.stringify({ t: 'join', name: b.name, code })));
       w.on('message', raw => { const m = JSON.parse(raw); if (m.t === 'hello') b.id = m.id; if (m.t === 'state') { b.S = m.s; b.P = m.p; } });
       bots.push(b); await sleep(150);
     }
     await until(() => B.ev(`S.phase==='roles'`), 15000, 'phase des rôles');
-    ['loup-noir', 'loup', 'voyante', 'sorciere', 'villageois', 'villageois'].forEach(id => bots[0].ws.send(JSON.stringify({ t: 'role', id, d: 1 })));
-    await until(() => B.ev(`Object.values(S.roles).reduce((a,b)=>a+b,0)===6`), 10000, '6 rôles choisis');
+    ['loup-noir', 'loup', 'voyante', 'sorciere', 'villageois', 'villageois', 'villageois', 'villageois'].forEach(id => bots[0].ws.send(JSON.stringify({ t: 'role', id, d: 1 })));
+    await until(() => B.ev(`Object.values(S.roles).reduce((a,b)=>a+b,0)===8`), 10000, '8 rôles choisis');
     await sleep(400);
     await B.shot('02_choix_des_roles');
 
@@ -137,7 +137,7 @@ function decide(S, P, id) {
     const all = [{ name: 'Aziz', state: async () => JSON.parse(await B.ev(`JSON.stringify({S, P:PV, me})`)), send: m => B.ev(`tx(${JSON.stringify({ t: 'act', ...m })}); true`), tovote: () => B.ev(`tx({t:'tovote'}); true`), last: '', lastT: 0 },
       ...bots.map(b => ({ name: b.name, state: async () => ({ S: b.S, P: b.P, me: b.id }), send: async m => b.ws.send(JSON.stringify({ t: 'act', ...m })), tovote: async () => b.ws.send(JSON.stringify({ t: 'tovote' })), last: '', lastT: 0 }))];
     const seen = new Set(), cines = new Set(), steps = new Set(); let ended = false; const t0 = Date.now();
-    while (!ended && Date.now() - t0 < 140000) {
+    while (!ended && Date.now() - t0 < 360000) {
       for (const p of all) {
         const { S, P, me } = await p.state(); if (!S || !S.g) continue;
         const g = S.g; if (g.step === 'end') { ended = true; break; }
@@ -147,6 +147,7 @@ function decide(S, P, id) {
         if (key === p.last && Date.now() - p.lastT < 2500) continue;
         p.last = key; p.lastT = Date.now();
         if (p.name === 'Aziz' && g.step === 'defense') await sleep(1600);     // laisse voir la cinématique de défense
+        if (p.name !== 'Aziz') { for (let i = 0; i < 200 && await B.ev(`!!(NARR.busy() || FX.busy())`); i++) { const c = await B.ev(`(document.querySelector('#cine.on')||{}).className||''`); const ck = c.replace('on ', '').trim(); if (ck) cines.add(ck); await sleep(150); } await sleep(450); }   // comme les vrais robots du serveur : jamais d'action par-dessus la voix du Narrateur ou une cinématique
         await p.send(m);
       }
       // captures d'écran des moments clés
@@ -198,8 +199,9 @@ function decide(S, P, id) {
     console.log('   narrateur : voix = ' + (nr.st.voice || 'aucune voix française dans ce Chrome (sous-titres seuls)') + ' · dites ' + nr.st.spoken + ', abandonnées ' + nr.st.dropped);
     // Rendu fixe de chaque cinématique (déclenchée directement, capturée à délai constant)
     for (const [k, o] of [['kill', { title: 'Bot2', sub: 'Le village pleure l\'un des siens' }], ['night', { night: 2 }], ['night1', { night: 1 }], ['lock', { title: '🔒 VOTE VERROUILLÉ', sub: 'Bot2 · Bot3' }], ['defense', { title: 'Bot2', sub: 'Il prend la parole pour se défendre' }]]) {
-      await B.ev(`FX.cinematic(${JSON.stringify(k)}, ${JSON.stringify(o)}); true`); await sleep(['kill', 'lock', 'defense'].includes(k) ? 900 : 1600); await B.shot('v_' + k + (k === 'night' ? '2' : ''));
-      const vis = await B.ev(`!!document.querySelector('#cine.on') && getComputedStyle(document.querySelector('#cine')).opacity`);
+      await B.ev(`FX.cinematic(${JSON.stringify(k)}, ${JSON.stringify(o)}); true`); await sleep(['kill', 'lock', 'defense'].includes(k) ? 900 : 1600);
+      const vis = await B.ev(`!!document.querySelector('#cine.on') && getComputedStyle(document.querySelector('#cine')).opacity`);   // mesuré AVANT la capture (qui peut prendre 1 s) : la cinématique dure 2,2 à 2,6 s
+      await B.shot('v_' + k + (k === 'night' ? '2' : ''));
       check('cinématique « ' + k + ' » visible à l\'écran', vis && Number(vis) > 0.5, vis);
     }
     check('aucune erreur JavaScript dans le navigateur', B.errors.length === 0, B.errors.slice(0, 3).join(' | '));

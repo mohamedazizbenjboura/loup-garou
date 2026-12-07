@@ -205,7 +205,9 @@ function passFloor(r, by) {
   const g = r.g;
   if (!g || r.phase !== 'game' || g.step !== 'talk' || g.winner || !r.speaker) return false;
   if (by !== r.speaker && !(by === r.chief && g.alive[by])) return false;   // le parleur « passe » ; le Chef peut aussi couper la parole
-  (g.spoke = g.spoke || {})[r.speaker] = true; r.speaker = null; return true;
+  (g.spoke = g.spoke || {})[r.speaker] = true; r.speaker = null;
+  if (CFG.firstDayTurns > 0 && g.night === 1 && Object.keys(g.spoke).length >= CFG.firstDayTurns) toVote(r);   // 1er jour : 2 tours de parole seulement, puis le vote démarre tout seul
+  return true;
 }
 function startDay(r) {
   const g = r.g; g.step = 'talk'; g.vv = {}; g.spoke = {}; r.speaker = null;
@@ -250,7 +252,7 @@ function resolveNight(r) {
        * tous les ex-æquo se sont déjà défendus -> départage : Bouc Émissaire, puis Chef, sinon personne
    - Réduit au silence par le Loup Noir : ne peut ni parler ni se défendre ; s'il est parmi les plus votés,
      il est éliminé directement (ni défense, ni revote).                                                   */
-const CFG = { lockVote: false, chiefVote: 1, ancienVote: 1 };   // poids d'une voix au vote du village : le Chef compte 1, l'Ancien compte 1 (mettre 2 pour doubler l'une ou l'autre)
+const CFG = { lockVote: false, chiefVote: 1, ancienVote: 1, firstDayTurns: 2 };   // poids d'une voix au vote du village : le Chef compte 1, l'Ancien compte 1 (mettre 2 pour doubler l'une ou l'autre) ; firstDayTurns : le 1er jour, seulement 2 tours de parole puis le vote (0 = illimité)
 function endVote(g) { g.allowed = null; g.rv = null; g.vround = 0; g.defended = {}; g.tied = []; g.def = null; }
 function resolveVote(r) {
   const g = r.g, cnt = {};
@@ -444,7 +446,7 @@ function playerLeft(r, id) {
 function pub(r) {
   const g = r.g;
   return {
-    code: r.code, size: r.size, need: need(r), phase: r.phase, host: r.host, chief: r.chief, speaker: r.speaker, spoke: g ? Object.keys(g.spoke || {}) : [],
+    code: r.code, size: r.size, need: need(r), phase: r.phase, host: r.host, chief: r.chief, speaker: r.speaker, talkLimit: (g && g.night === 1) ? CFG.firstDayTurns : 0, spoke: g ? Object.keys(g.spoke || {}) : [],
     players: [...r.players.values()].map(p => ({ id: p.id, name: p.name, left: !!p.left, bot: !!p.bot, off: !!p.off })),
     chat: (r.chat || []).slice(-40),
     roles: r.roles, voted: Object.keys(r.votes), cands: r.cands, tally: r.tally, round: r.round,
