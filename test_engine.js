@@ -617,6 +617,60 @@ t('priv() : aucune fuite de rôles adverses', () => {
 /* ====================================================================== */
 /* FUZZ : des centaines de parties complètes jouées par des bots           */
 /* ====================================================================== */
+section('Scénarios multi-nuits (Chasseur, Sorcière, Salvateur, Égalités, Ancien, parité)');
+t('scénario A : Salvateur sauve la cible n1, ne peut pas rejouer la même protection n2, Sorcière sauve n2, mort n3', () => {
+  const r = mk(['loup', 'salvateur', 'sorciere', 'villageois', 'villageois', 'villageois', 'villageois']);
+  night(r, { ...wolvesKill('p4'), salvateur: () => [{ target: 'p4' }] }); eq(alive(r).length, 7, 'n1 : personne ne meurt'); eq(r.g.step, 'talk');
+  voteNobody(r);
+  eq(r.g.night, 2);
+  night(r, { ...wolvesKill('p4'), salvateur: (rr, id) => { eq(E.act(rr, id, { target: 'p4' }), false, 'pas 2 nuits de suite la même personne'); return [{ target: 'p5' }]; }, sorciere: () => [{ do: 'heal' }, { do: 'done' }] });
+  ok(!dead(r, 'p4'), 'n2 : p4 est sauvé par la Sorcière (protection ailleurs)'); voteNobody(r);
+  eq(r.g.night, 3); night(r, { ...wolvesKill('p4'), salvateur: () => [{ target: 'p6' }], sorciere: () => [{ do: 'done' }] });
+  ok(dead(r, 'p4'), 'n3 : plus de potion de vie, p4 meurt'); eq(r.g.winner, null);
+});
+t('scénario B : Sorcière sauve n1 puis empoisonne un loup n2 ; loups + poison = 2 morts ; le village gagne', () => {
+  const r = mk(['loup', 'villageois', 'sorciere', 'villageois', 'villageois', 'villageois']);
+  night(r, { ...wolvesKill('p2'), sorciere: () => [{ do: 'heal' }, { do: 'done' }] }); ok(!dead(r, 'p2')); voteNobody(r);
+  night(r, { ...wolvesKill('p2'), sorciere: () => [{ do: 'poison', target: 'p1' }, { do: 'done' }] });
+  ok(dead(r, 'p1') && dead(r, 'p2'), 'le loup empoisonné et la victime des loups meurent'); eq(r.g.winner, 'village');
+});
+t('scénario C : Chasseur tué la nuit 3 par les loups tire sur le dernier loup -> victoire du village', () => {
+  const r = mk(['loup', 'loup', 'chasseur', 'villageois', 'villageois', 'villageois', 'villageois', 'villageois']);
+  night(r); voteAll(r, 'p1'); ok(dead(r, 'p1')); eq(r.g.night, 2, 'on entre dans la nuit 2 après le mort du vote');
+  eq(r.g.winner, null); night(r, wolvesKill('p4')); ok(dead(r, 'p4')); voteNobody(r);
+  eq(r.g.night, 3); night(r, wolvesKill('p3')); eq(r.g.step, 'hunter', 'le Chasseur doit tirer');
+  ok(E.act(r, 'p3', { target: 'p2' }), 'il tire sur le dernier loup'); ok(dead(r, 'p2')); eq(r.g.winner, 'village');
+});
+t('scénario D : Chasseur éliminé par le vote le jour 1 tire, puis la nuit 2 se joue normalement', () => {
+  const r = mk(['loup', 'loup', 'chasseur', 'villageois', 'villageois', 'villageois', 'villageois', 'villageois']);
+  night(r); voteAll(r, 'p3'); eq(r.g.step, 'hunter'); ok(E.act(r, 'p3', { target: 'p4' })); ok(dead(r, 'p3') && dead(r, 'p4'));
+  eq(r.g.step, 'night', 'après le tir, la nuit 2 commence'); eq(r.g.night, 2); eq(r.g.sub, 'loups'); night(r, wolvesKill('p5')); ok(dead(r, 'p5')); eq(r.g.step, 'talk');
+});
+t('scénario E : égalité jour 1 sans mort, la nuit 2 et le jour 2 fonctionnent encore', () => {
+  const r = mk(['loup', 'villageois', 'villageois', 'villageois', 'villageois', 'villageois'], { chief: null });
+  night(r); voteNobody(r); eq(alive(r).length, 6, 'personne ne meurt (égalité parfaite, pas de Chef)'); eq(r.g.night, 2);
+  night(r, wolvesKill('p2')); voteAll(r, 'p3'); ok(dead(r, 'p2') && dead(r, 'p3')); eq(r.g.night, 3); eq(r.g.winner, null);
+});
+t('scénario F : l\'Ancien éliminé au vote n1 -> nuit 2 : plus de Voyante ni de Sorcière, les loups jouent seuls', () => {
+  const r = mk(['ancien', 'loup', 'voyante', 'sorciere', 'villageois', 'villageois', 'villageois']);
+  night(r); voteAll(r, 'p1'); ok(dead(r, 'p1')); ok(r.g.powersLost); eq(r.g.step, 'night'); eq(r.g.sub, 'loups', 'seuls les loups se réveillent'); eq(E.pub(r).g.awake, 'loups');
+  night(r, wolvesKill('p5')); ok(dead(r, 'p5')); eq(r.g.step, 'talk'); voteNobody(r); eq(r.g.night, 3); eq(r.g.sub, 'loups');
+});
+t('scénario G : 3 nuits jusqu\'à 1 loup + 1 survivant -> les loups gagnent au lever du jour', () => {
+  const r = mk(['loup', 'villageois', 'villageois', 'villageois']);
+  night(r, wolvesKill('p2')); voteNobody(r); eq(r.g.winner, null); eq(alive(r).length, 3, '1 loup contre 2 : on continue');
+  night(r, wolvesKill('p3')); eq(alive(r).length, 2); eq(r.g.winner, 'loups', '1 loup + 1 villageois : les loups gagnent');
+});
+t('scénario H : mode rythmé (serveur) : la nuit reste ouverte jusqu\'à dawn(), aucune action possible entre-temps, 3 nuits de suite', () => {
+  const r = mk(['loup', 'voyante', 'villageois', 'villageois', 'villageois', 'villageois', 'villageois']); r.pace = true;
+  for (let n = 1; n <= 3; n++) {
+    night(r, wolvesKill(alive(r).filter(i => i !== 'p1' && i !== 'p2')[0]));
+    eq(r.g.step, 'night', 'n' + n + ' : la nuit attend'); ok(r.g.dawnWait, 'dawnWait'); eq(E.pub(r).g.awake, null);
+    eq(E.act(r, 'p1', { target: 'p2' }), false, 'aucune action pendant l\'attente'); ok(E.dawn(r)); eq(E.dawn(r), false, 'dawn() ne s\'exécute qu\'une fois'); eq(r.g.step, 'talk');
+    if (n < 3) { voteNobody(r); eq(r.g.night, n + 1); }
+  }
+});
+
 section('Fuzz : parties complètes aléatoires, tous les rôles');
 function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
 const pk = (rand, a) => a[Math.floor(rand() * a.length)];
